@@ -38,6 +38,7 @@ on:
       - 'scripts/local-store-v1.js'
       - 'scripts/senha-local-v1.js'
       - 'scripts/local-finance-ui-v1.js'
+      - 'scripts/local-finance-ui-v1.js'
       - 'scripts/local-modules-v1.js'
       - 'scripts/add-local-store-v1.py'
       - 'scripts/local-auth-prototype.js'
@@ -331,8 +332,18 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           test -s "$apk"
           "$tools/aapt" dump badging "$apk" | grep '^package:' > diagnostico-apk-local.txt
-          "$tools/apksigner" verify --print-certs "$apk" | grep -E 'Signer #1 certificate SHA-256 digest:' >> diagnostico-apk-local.txt
+          "$tools/apksigner" verify --verbose --print-certs "$apk" >> diagnostico-apk-local.txt
+          "$tools/aapt" dump badging "$apk" >> diagnostico-apk-local.txt
           cat diagnostico-apk-local.txt
+
+      - name: Testar instalação real em emulador Android
+        if: github.ref == 'refs/heads/acr-os-pro-novo-local'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: adb install ospro-eletrica-software/app/build/outputs/apk/debug/app-debug.apk && adb shell pm path br.com.ospro.ordens.local
 
       - name: Publicar diagnóstico de assinatura local
         if: github.ref == 'refs/heads/acr-os-pro-novo-local'
