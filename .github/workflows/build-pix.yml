@@ -1,0 +1,62 @@
+name: ACR OS Pro 1.7.12 PIX
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Obter codigo
+        uses: actions/checkout@v4
+
+      - name: Extrair fonte PIX
+        run: |
+          unzip -q ACR-OS-Pro-v1.7.12-PIX-Fonte.zip
+          test -f ospro-eletrica-software/app/build.gradle.kts
+          grep -q 'versionName = "1.7.12"' ospro-eletrica-software/app/build.gradle.kts
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Android
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Compilar APK
+        working-directory: ospro-eletrica-software
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Assinar APK
+        env:
+          ACR_KEYSTORE_B64: ${{ secrets.ACR_KEYSTORE_B64 }}
+          ACR_KEYSTORE_PASSWORD: ${{ secrets.ACR_KEYSTORE_PASSWORD }}
+          ACR_KEY_ALIAS: ${{ secrets.ACR_KEY_ALIAS }}
+          ACR_KEY_PASSWORD: ${{ secrets.ACR_KEY_PASSWORD }}
+          ACR_SIGNER_SHA256: ${{ vars.ACR_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.12-PIX.apk
+
+      - name: Disponibilizar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ACR-OS-Pro-v1.7.12-PIX
+          path: dist/ACR-OS-Pro-v1.7.12-PIX.apk
+          retention-days: 30
+          if-no-files-found: error
