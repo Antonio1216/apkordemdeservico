@@ -150,7 +150,8 @@
      const bank=el('p','C6 Bank: integração pendente de autorização. PIX local disponível; pagamento sujeito à conferência manual.');bank.style.cssText='font-size:13px;color:#526b80';li.append(bank);
      const charge=el('button','Gerar cobrança PIX');charge.type='button';
      charge.onclick=()=>{try{
-      const missing=[];if(!validCnpj(record.pixKey))missing.push('CNPJ válido (14 dígitos)');if(!record.beneficiary?.trim())missing.push('Beneficiário');if(!record.pixCity?.trim())missing.push('Cidade do beneficiário');if(!safeDate(record.dueDate||''))missing.push('Vencimento');if(missing.length){alert('Para gerar a cobrança, preencha: '+missing.join(', '));edit.click();form.scrollIntoView({block:'start'});return;}
+      li.querySelector('[data-pix-feedback]')?.remove();const feedback=el('p','Preparando cobrança PIX…');feedback.dataset.pixFeedback='true';feedback.setAttribute('role','status');li.append(feedback);
+      const missing=[];if(!validCnpj(record.pixKey))missing.push('CNPJ válido (14 dígitos)');if(!record.beneficiary?.trim())missing.push('Beneficiário');if(!record.pixCity?.trim())missing.push('Cidade do beneficiário');if(!safeDate(record.dueDate||''))missing.push('Vencimento');if(missing.length){feedback.textContent='Preencha: '+missing.join(', ');alert('Para gerar a cobrança, preencha: '+missing.join(', '));edit.click();form.scrollIntoView({block:'start'});return;}
       const payload=pixPayload(record);
       section.querySelector('[data-pix-preview]')?.remove();
       const panel=el('section');panel.dataset.pixPreview='true';
@@ -158,8 +159,8 @@
       const area=el('textarea');area.value=body;area.readOnly=true;area.rows=8;area.style.width='100%';
       const share=el('button','Compartilhar cobrança');share.type='button';share.onclick=async()=>{try{if(navigator.share)await navigator.share({text:body});else if(navigator.clipboard)await navigator.clipboard.writeText(body);else{area.select();message.textContent='Selecione e copie o texto da cobrança.'}}catch(e){message.textContent='Copie o texto da cobrança manualmente.'}};
       const close=el('button','Fechar');close.type='button';close.onclick=()=>panel.remove();
-      panel.append(el('h4','Cobrança PIX'),area,share,pdfButton('Cobrança para pagamento PIX',[...body.split('\n').slice(1),'Situação: Aguardando pagamento','Este documento não comprova pagamento.'],'cobranca-'+record.id+'.pdf'),close);section.append(panel);panel.scrollIntoView({block:'start'});
-     }catch(e){alert('Não foi possível gerar a cobrança PIX: '+e.message);}};li.append(charge);
+      panel.append(el('h4','Cobrança PIX'),area,share,pdfButton('Cobrança para pagamento PIX',[...body.split('\n').slice(1),'Situação: Aguardando pagamento','Este documento não comprova pagamento.'],'cobranca-'+record.id+'.pdf'),close);li.append(panel);feedback.textContent='Cobrança gerada. Toque em Salvar / compartilhar PDF.';panel.scrollIntoView({block:'nearest'});
+     }catch(e){const error=el('p','Erro ao gerar cobrança: '+e.message);error.setAttribute('role','alert');li.append(error);alert(error.textContent);}};li.append(charge);
     }
     if(record.type==='receita'&&record.status==='pago'){
      const receipt=el('button',record.receipt?'Baixar comprovante':'Gerar comprovante');receipt.type='button';
