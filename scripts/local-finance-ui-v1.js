@@ -41,6 +41,12 @@
   return body+crc.toString(16).toUpperCase().padStart(4,'0');
  }
 
+ let pdfLogo=null;
+ async function loadPdfLogo(){
+  const img=[...document.images].find(i=>/acr.*logo|logo.*acr/i.test(i.src+' '+i.alt))||[...document.images].find(i=>/logo/i.test(i.src+' '+i.alt));
+  if(!img)return;
+  try{const u=new URL(img.src,location.href);if(u.protocol!=='data:'&&u.origin!==location.origin)return;await img.decode();if(!img.naturalWidth)return;const cv=document.createElement('canvas');cv.width=320;cv.height=Math.max(1,Math.round(320*img.naturalHeight/img.naturalWidth));const ctx=cv.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(img,0,0,cv.width,cv.height);pdfLogo={w:cv.width,h:cv.height,hex:Array.from(atob(cv.toDataURL('image/jpeg',0.9).split(',')[1]),x=>x.charCodeAt(0).toString(16).padStart(2,'0')).join('')+'>'};}catch(e){console.warn('Logo PDF indisponível',e)}
+ }
  function pdfDocument(title,lines){
   const clean=s=>String(s??'').replace(/[^\x20-\x7e\u00a0-\u00ff]/g,'-');
   const esc=s=>clean(s).replace(/([\\()])/g,'\\$1');
@@ -49,11 +55,13 @@
   const pages=[];for(let i=0;i<Math.max(1,rows.length);i+=30)pages.push(rows.slice(i,i+30));
   if(qr){pages.splice(0,pages.length,[]);}
   const objects=['<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
+  const logo=qr?pdfLogo:null;const logoId=logo?objects.push('<< /Type /XObject /Subtype /Image /Width '+logo.w+' /Height '+logo.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length '+logo.hex.length+' >>\nstream\n'+logo.hex+'\nendstream'):0;
   const kids=[];
   for(const page of pages){
    const n=objects.length+1;kids.push(n+' 0 R');
    let stream='0.05 0.24 0.42 rg 0 735 595 107 re f\n1 1 1 rg BT /F1 23 Tf 42 793 Td (ACR Suporte em T.I.) Tj ET\nBT /F1 16 Tf 42 760 Td ('+esc(title)+') Tj ET\n0.1 0.2 0.3 rg\n'+page.map((s,i)=>'BT /F1 12 Tf 42 '+(705-i*20)+' Td ('+esc(s)+') Tj ET').join('\n')+'\n';
    if(qr){
+    if(logo){const h=Math.min(70,110*logo.h/logo.w),w=h*logo.w/logo.h;stream+='q '+w+' 0 0 '+h+' '+(545-w)+' '+(788-h/2)+' cm /Logo Do Q\n';}
     const t=(s,x,y,size=12)=>'BT /F1 '+size+' Tf '+x+' '+y+' Td ('+esc(s)+') Tj ET\n';
     const field=p=>lines.find(s=>s.startsWith(p))||'';
     stream+='0.96 0.97 0.99 rg 42 610 511 100 re f\n0.08 0.23 0.39 rg\n'+t('VALOR DA COBRANÇA',60,682,12)+t(field('Valor: ').slice(7),60,644,30)+t(field('Vencimento: '),310,644,13);
@@ -65,7 +73,7 @@
     let py=178;for(const row of payload.match(/.{1,88}/g)||[]){stream+=t(row,42,py,9);py-=13;}
     stream+='0.95 0.48 0.12 rg 42 78 511 3 re f\n0.08 0.23 0.39 rg\n'+t('Aguardando pagamento',42,58,12)+t('Este documento não comprova pagamento.',42,40,10);
    }
-   objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(n+1)+' 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
+   objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> '+(logo?' /XObject << /Logo '+logoId+' 0 R >>':'')+' >> /Contents '+(n+1)+' 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
   }
   objects[1]='<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.join(' ')+'] >>';
   let pdf='%PDF-1.4\n',offsets=[0];objects.forEach((o,i)=>{offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n'});const xref=pdf.length;pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
@@ -74,6 +82,7 @@
  function pdfButton(title,lines,filename){
   const button=el('button','Salvar / compartilhar PDF');button.type='button';
   button.onclick=async()=>{try{
+   pdfLogo=null;await loadPdfLogo();
    const bytes=pdfDocument(title,lines),file=new File([bytes],filename,{type:'application/pdf'});
    if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title});return}
    const url=URL.createObjectURL(file),a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
