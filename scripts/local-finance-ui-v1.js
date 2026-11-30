@@ -113,6 +113,7 @@
   if(document.getElementById('acr-local-finance'))return;
   const section=el('section');section.id='acr-local-finance';section.append(el('h3','Financeiro independente'));
   section.append(el('p','Receitas e despesas locais, sem vínculo com ordens de serviço.'));
+  const history=el('section');history.append(el('h4','Histórico de recebimentos'));const historyList=el('ul');history.append(historyList);
   const summary=el('p'),form=el('form'),fields={};
   const definitions=[['date','Data','date'],['type','Tipo','select'],['description','Descrição','text'],['category','Categoria','text'],['amount','Valor (R$)','number'],['status','Situação','select'],['pixKey','Chave PIX (CNPJ)','text'],['pixCity','Cidade do beneficiário','text'],['beneficiary','Beneficiário','text'],['customer','Cliente / pagador','text'],['responsible','Responsável pelo recibo','text'],['dueDate','Vencimento','date']];
   for(const [name,label,type] of definitions){
@@ -129,12 +130,14 @@
   const save=el('button','Salvar lançamento'),cancel=el('button','Cancelar edição'),message=el('p'),list=el('ul'),refresh=el('button','Atualizar'),exportCsv=el('button','Exportar CSV');
   save.type='submit';cancel.type='button';cancel.hidden=true;refresh.type='button';exportCsv.type='button';
   message.setAttribute('role','status');message.setAttribute('aria-live','polite');
-  form.append(save,cancel);section.append(summary,form,refresh,exportCsv,message,list);parent.append(section);
+  form.append(save,cancel);section.append(summary,form,refresh,exportCsv,message,list,history);parent.append(section);
   let editing=null;
   function reset(){editing=null;form.reset();fields.date.value=new Date().toISOString().slice(0,10);save.textContent='Salvar lançamento';cancel.hidden=true}
   cancel.addEventListener('click',reset);
   async function reload(){
-   const {items}=await read();list.replaceChildren();
+   const {items}=await read();list.replaceChildren();historyList.replaceChildren();
+   for(const x of items.filter(x=>x.type==='receita'&&x.status==='pago').sort((a,b)=>(b.payment?.confirmedAt||b.date).localeCompare(a.payment?.confirmedAt||a.date))){const item=el('li');item.append(el('strong',money(x.cents)+' — '+(x.customer||x.description)),el('p','Data: '+(x.payment?.confirmedAt?localStamp(x.payment.confirmedAt):x.date+' (hora não registrada)')),el('p','Confirmação: '+(x.payment?.source==='c6-api'?'C6 Bank':'Manual')+' | Transação: '+(x.payment?.transactionId||'Não informada')));historyList.append(item)}
+   if(!historyList.children.length)historyList.append(el('li','Nenhum recebimento registrado.'));
    const paid=items.filter(x=>x.status==='pago'),income=paid.filter(x=>x.type==='receita').reduce((s,x)=>s+x.cents,0),expense=paid.filter(x=>x.type==='despesa').reduce((s,x)=>s+x.cents,0);
    summary.textContent='Recebido: '+money(income)+' | Pago: '+money(expense)+' | Saldo realizado: '+money(income-expense)+' | Pendentes: '+items.filter(x=>x.status==='pendente').length;
    for(const record of [...items].sort((a,b)=>b.date.localeCompare(a.date))){
@@ -180,6 +183,7 @@
    const record={id:editing||crypto.randomUUID(),date:fields.date.value,type:fields.type.value,description:fields.description.value.trim(),category:fields.category.value.trim(),cents:cents(fields.amount.value),status:fields.status.value,pixKey:fields.pixKey.value.trim(),pixCity:fields.pixCity.value.trim(),beneficiary:fields.beneficiary.value.trim(),dueDate:fields.dueDate.value,customer:fields.customer.value.trim(),responsible:fields.responsible.value.trim()};
    if(record.type==='receita')record.paymentProvider='pix-local';
    if(editing){const old=(await read()).items.find(x=>x.id===editing);if(old?.receipt&&old.type==='receita'&&old.status==='pago'&&record.type==='receita'&&record.status==='pago')record.receipt=old.receipt;}
+   if(record.type==='receita'&&record.status==='pago'){const previous=editing?(await read()).items.find(x=>x.id===editing):null;record.payment=previous?.status==='pago'?previous.payment||{source:'manual',confirmedAt:null,transactionId:null}:{source:'manual',confirmedAt:new Date().toISOString(),transactionId:null};}
    if(!safeDate(record.date)||!record.description)throw Error('Preencha data e descrição válidas.');
    await write(items=>editing?items.map(x=>x.id===editing?record:x):[...items,record]);reset();await reload();
   }catch(e){message.textContent=e.message||'Falha ao salvar.'}finally{save.disabled=false}};
