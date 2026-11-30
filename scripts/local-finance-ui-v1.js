@@ -49,7 +49,7 @@
   const section=el('section');section.id='acr-local-finance';section.append(el('h3','Financeiro independente'));
   section.append(el('p','Receitas e despesas locais, sem vínculo com ordens de serviço.'));
   const summary=el('p'),form=el('form'),fields={};
-  const definitions=[['date','Data','date'],['type','Tipo','select'],['description','Descrição','text'],['category','Categoria','text'],['amount','Valor (R$)','number'],['status','Situação','select']];
+  const definitions=[['date','Data','date'],['type','Tipo','select'],['description','Descrição','text'],['category','Categoria','text'],['amount','Valor (R$)','number'],['status','Situação','select'],['pixKey','Chave PIX','text'],['beneficiary','Beneficiário','text'],['dueDate','Vencimento','date']];
   for(const [name,label,type] of definitions){
    const wrap=el('label',label),input=el(type==='select'?'select':'input');input.name=name;
    if(type!=='select')input.type=type;
@@ -75,9 +75,22 @@
    for(const record of [...items].sort((a,b)=>b.date.localeCompare(a.date))){
     const li=el('li',record.date.split('-').reverse().join('/')+' • '+record.type+' • '+record.description+' • '+money(record.cents)+' • '+record.status+' ');
     const edit=el('button','Editar'),remove=el('button','Excluir');edit.type=remove.type='button';
-    edit.onclick=()=>{editing=record.id;for(const k of ['date','type','description','category','status'])fields[k].value=record[k]||'';fields.amount.value=(record.cents/100).toFixed(2);save.textContent='Atualizar lançamento';cancel.hidden=false;fields.description.focus()};
+    edit.onclick=()=>{editing=record.id;for(const k of ['date','type','description','category','status','pixKey','beneficiary','dueDate'])fields[k].value=record[k]||'';fields.amount.value=(record.cents/100).toFixed(2);save.textContent='Atualizar lançamento';cancel.hidden=false;fields.description.focus()};
     remove.onclick=async()=>{if(!confirm('Excluir este lançamento?'))return;try{await write(a=>a.filter(x=>x.id!==record.id));await reload()}catch(e){message.textContent=e.message}};
     li.append(edit,remove);
+    if(record.type==='receita'&&record.status==='pendente'){
+     const charge=el('button','Gerar cobrança PIX');charge.type='button';
+     charge.onclick=()=>{
+      if(!record.pixKey||!record.beneficiary||!safeDate(record.dueDate||'')){message.textContent='Edite o lançamento e informe chave PIX, beneficiário e vencimento.';return}
+      section.querySelector('[data-pix-preview]')?.remove();
+      const panel=el('section');panel.dataset.pixPreview='true';
+      const body=['ACR OS Pro — Cobrança PIX','Beneficiário: '+record.beneficiary,'Descrição: '+record.description,'Valor: '+money(record.cents),'Vencimento: '+record.dueDate.split('-').reverse().join('/'),'Chave PIX: '+record.pixKey].join('\n');
+      const area=el('textarea');area.value=body;area.readOnly=true;area.rows=8;area.style.width='100%';
+      const share=el('button','Compartilhar cobrança');share.type='button';share.onclick=async()=>{try{if(navigator.share)await navigator.share({text:body});else if(navigator.clipboard)await navigator.clipboard.writeText(body);else{area.select();message.textContent='Selecione e copie o texto da cobrança.'}}catch(e){message.textContent='Copie o texto da cobrança manualmente.'}};
+      const close=el('button','Fechar');close.type='button';close.onclick=()=>panel.remove();
+      panel.append(el('h4','Cobrança PIX'),area,share,close);section.append(panel);panel.scrollIntoView({block:'start'});
+     };li.append(charge);
+    }
     if(record.type==='receita'&&record.status==='pago'){
      const receipt=el('button',record.receipt?'Baixar comprovante':'Gerar comprovante');receipt.type='button';
      receipt.onclick=async()=>{receipt.disabled=true;message.textContent='Preparando comprovante e consultando GPS…';try{
@@ -97,7 +110,7 @@
    message.textContent=items.length+' lançamento(s) registrado(s).';
   }
   form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{
-   const record={id:editing||crypto.randomUUID(),date:fields.date.value,type:fields.type.value,description:fields.description.value.trim(),category:fields.category.value.trim(),cents:cents(fields.amount.value),status:fields.status.value};
+   const record={id:editing||crypto.randomUUID(),date:fields.date.value,type:fields.type.value,description:fields.description.value.trim(),category:fields.category.value.trim(),cents:cents(fields.amount.value),status:fields.status.value,pixKey:fields.pixKey.value.trim(),beneficiary:fields.beneficiary.value.trim(),dueDate:fields.dueDate.value};
    if(editing){const old=(await read()).items.find(x=>x.id===editing);if(old?.receipt&&old.type==='receita'&&old.status==='pago'&&record.type==='receita'&&record.status==='pago')record.receipt=old.receipt;}
    if(!safeDate(record.date)||!record.description)throw Error('Preencha data e descrição válidas.');
    await write(items=>editing?items.map(x=>x.id===editing?record:x):[...items,record]);reset();await reload();
