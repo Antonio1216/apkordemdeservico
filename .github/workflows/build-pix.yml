@@ -14,11 +14,25 @@ jobs:
       - name: Obter codigo
         uses: actions/checkout@v4
 
+      - name: Obter modulos locais
+        uses: actions/checkout@v4
+        with:
+          ref: acr-os-pro-novo-local
+          path: local-source
+
       - name: Extrair fonte PIX
         run: |
           unzip -q ACR-OS-Pro-v1.7.12-PIX-Fonte.zip
           test -f ospro-eletrica-software/app/build.gradle.kts
           grep -q 'versionName = "1.7.12"' ospro-eletrica-software/app/build.gradle.kts
+
+      - name: Integrar autenticacao local
+        run: |
+          python local-source/scripts/add-local-store-v1.py ospro-eletrica-software
+          python local-source/scripts/add-local-first-run-ui.py ospro-eletrica-software
+          node --check ospro-eletrica-software/app/src/main/assets/local-first-run-ui.js
+          node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
+          grep -q 'src="local-first-run-ui.js"' ospro-eletrica-software/app/src/main/assets/index.html
 
       - name: Configurar Java
         uses: actions/setup-java@v4
