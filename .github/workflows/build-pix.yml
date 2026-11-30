@@ -48,7 +48,7 @@ jobs:
           ACR_KEYSTORE_B64: ${{ secrets.ACR_KEYSTORE_B64 }}
           ACR_KEYSTORE_PASSWORD: ${{ secrets.ACR_KEYSTORE_PASSWORD }}
           ACR_KEY_ALIAS: ${{ secrets.ACR_KEY_ALIAS }}
-          ACR_KEY_PASSWORD: ${{ secrets.ACR_KEY_PASSWORD }}
+          ACR_KEY_PASSWORD: ${{ secrets.ACR_KEYSTORE_PASSWORD }}
           ACR_SIGNER_SHA256: ${{ vars.ACR_SIGNER_SHA256 }}
         run: |
           set -euo pipefail
