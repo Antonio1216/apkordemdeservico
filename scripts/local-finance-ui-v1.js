@@ -4,6 +4,7 @@
  const el=(tag,text)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;return x};
  const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
  const cents=value=>{const n=Number(value);if(!Number.isFinite(n)||n<=0||Math.round(n*100)!==n*100&&Math.abs(Math.round(n*100)-n*100)>1e-7)throw Error('Informe valor positivo com até duas casas decimais.');return Math.round(n*100)};
+ const validCnpj=value=>{const d=String(value||'').replace(/\D/g,'');if(d.length!==14||/^(\d)\1+$/.test(d))return false;const digit=s=>{let sum=0,w=2;for(let i=s.length-1;i>=0;i--){sum+=Number(s[i])*w;w=w===9?2:w+1}return sum%11<2?0:11-sum%11};return digit(d.slice(0,12))===Number(d[12])&&digit(d.slice(0,13))===Number(d[13])};
  const safeDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00'));
  const api=()=>globalThis.ACRLocalModules;
  async function read(){const w=await api().read('workspace');return {w,items:Array.isArray(w.finance)?w.finance:[]}}
@@ -109,7 +110,7 @@
     if(record.type==='receita'&&record.status==='pendente'){
      const charge=el('button','Gerar cobrança PIX');charge.type='button';
      charge.onclick=()=>{
-      if(!record.pixKey||!record.beneficiary||!safeDate(record.dueDate||'')){message.textContent='Edite o lançamento e informe chave PIX, beneficiário e vencimento.';return}
+      if(!validCnpj(record.pixKey)||!record.beneficiary||!safeDate(record.dueDate||'')){message.textContent='Edite o lançamento e informe CNPJ válido, beneficiário e vencimento.';return}
       section.querySelector('[data-pix-preview]')?.remove();
       const panel=el('section');panel.dataset.pixPreview='true';
       const body=['ACR OS Pro — Cobrança PIX','Beneficiário: '+record.beneficiary,'Cliente: '+(record.customer||'Não informado'),'Descrição: '+record.description,'Valor: '+money(record.cents),'Vencimento: '+record.dueDate.split('-').reverse().join('/'),'Chave PIX: '+record.pixKey].join('\n');
