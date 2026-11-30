@@ -144,6 +144,7 @@
     remove.onclick=async()=>{if(!confirm('Excluir este lançamento?'))return;try{await write(a=>a.filter(x=>x.id!==record.id));await reload()}catch(e){message.textContent=e.message}};
     li.append(edit,remove);
     if(record.type==='receita'&&record.status==='pendente'){
+     const bank=el('p','C6 Bank: integração pendente de autorização. PIX local disponível; pagamento sujeito à conferência manual.');bank.style.cssText='font-size:13px;color:#526b80';li.append(bank);
      const charge=el('button','Gerar cobrança PIX');charge.type='button';
      charge.onclick=()=>{
       if(!validCnpj(record.pixKey)||!record.beneficiary||!safeDate(record.dueDate||'')){message.textContent='Edite o lançamento e informe CNPJ válido, beneficiário e vencimento.';return}
@@ -177,6 +178,7 @@
   }
   form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{
    const record={id:editing||crypto.randomUUID(),date:fields.date.value,type:fields.type.value,description:fields.description.value.trim(),category:fields.category.value.trim(),cents:cents(fields.amount.value),status:fields.status.value,pixKey:fields.pixKey.value.trim(),pixCity:fields.pixCity.value.trim(),beneficiary:fields.beneficiary.value.trim(),dueDate:fields.dueDate.value,customer:fields.customer.value.trim(),responsible:fields.responsible.value.trim()};
+   if(record.type==='receita')record.paymentProvider='pix-local';
    if(editing){const old=(await read()).items.find(x=>x.id===editing);if(old?.receipt&&old.type==='receita'&&old.status==='pago'&&record.type==='receita'&&record.status==='pago')record.receipt=old.receipt;}
    if(!safeDate(record.date)||!record.description)throw Error('Preencha data e descrição válidas.');
    await write(items=>editing?items.map(x=>x.id===editing?record:x):[...items,record]);reset();await reload();
