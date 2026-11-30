@@ -34,6 +34,13 @@ jobs:
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
           grep -q 'src="local-first-run-ui.js"' ospro-eletrica-software/app/src/main/assets/index.html
 
+      - name: Empacotar biblioteca QR offline
+        run: |
+          npm pack qrcode-generator@1.4.4 --ignore-scripts
+          tar -xOf qrcode-generator-1.4.4.tgz package/qrcode.js > ospro-eletrica-software/app/src/main/assets/qrcode.js
+          python -c 'from pathlib import Path; p=Path("ospro-eletrica-software/app/src/main/assets/index.html"); s=p.read_text(); assert "local-finance-ui.js" in s; p.write_text(s.replace("<script", "<script src=\"qrcode.js\"></script><script", 1))'
+          node --check ospro-eletrica-software/app/src/main/assets/qrcode.js
+
       - name: Integrar exportacao PDF Android
         run: |
           python - <<'PY'
