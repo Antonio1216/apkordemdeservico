@@ -47,13 +47,24 @@
   const rows=lines.flatMap(line=>{const words=clean(line).split(/\s+/),out=[];let row='';for(const w of words){if((row+' '+w).length>76&&row){out.push(row);row=''}while(w.length>76){break}row+=(row?' ':'')+w}if(row)out.push(row);return out.flatMap(x=>x.match(/.{1,76}/g)||[''])});
   const payload=lines.find(s=>s.startsWith('PIX Copia e Cola: '))?.slice('PIX Copia e Cola: '.length); const qr=payload?globalThis.qrcode(0,'M'):null;if(qr){qr.addData(payload);qr.make()}
   const pages=[];for(let i=0;i<Math.max(1,rows.length);i+=30)pages.push(rows.slice(i,i+30));
-  if(qr)pages.push([]);
+  if(qr){pages.splice(0,pages.length,[]);}
   const objects=['<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
   const kids=[];
   for(const page of pages){
    const n=objects.length+1;kids.push(n+' 0 R');
    let stream='0.05 0.24 0.42 rg 0 735 595 107 re f\n1 1 1 rg BT /F1 23 Tf 42 793 Td (ACR Suporte em T.I.) Tj ET\nBT /F1 16 Tf 42 760 Td ('+esc(title)+') Tj ET\n0.1 0.2 0.3 rg\n'+page.map((s,i)=>'BT /F1 12 Tf 42 '+(705-i*20)+' Td ('+esc(s)+') Tj ET').join('\n')+'\n';
-   if(qr&&kids.length===pages.length){const n=qr.getModuleCount(),u=240/(n+8),x=177.5+4*u,y=370+4*u;stream+='0 0 0 rg\n';for(let r=0;r<n;r++)for(let col=0;col<n;col++)if(qr.isDark(r,col))stream+=(x+col*u).toFixed(4)+' '+(y+(n-1-r)*u).toFixed(4)+' '+u.toFixed(4)+' '+u.toFixed(4)+' re f\n';stream+='BT /F1 16 Tf 205 650 Td (Pague com PIX) Tj ET\nBT /F1 12 Tf 177 345 Td ('+esc(lines.find(s=>s.startsWith('Chave PIX: ')))+') Tj ET\n';}
+   if(qr){
+    const t=(s,x,y,size=12)=>'BT /F1 '+size+' Tf '+x+' '+y+' Td ('+esc(s)+') Tj ET\n';
+    const field=p=>lines.find(s=>s.startsWith(p))||'';
+    stream+='0.96 0.97 0.99 rg 42 610 511 100 re f\n0.08 0.23 0.39 rg\n'+t('VALOR DA COBRANÇA',60,682,12)+t(field('Valor: ').slice(7),60,644,30)+t(field('Vencimento: '),310,644,13);
+    let y=588;for(const prefix of ['Beneficiário: ','Cliente: ','Descrição: ']){const v=field(prefix);for(const row of v.match(/.{1,76}/g)||[]){stream+=t(row,42,y);y-=17;}if(y<510)break;}
+    const n=qr.getModuleCount(),u=220/(n+8),x=187.5+4*u,qy=245+4*u;
+    stream+='0 0 0 rg\n'+t('Escaneie para pagar com PIX',183,480,15);
+    for(let r=0;r<n;r++)for(let col=0;col<n;col++)if(qr.isDark(r,col))stream+=(x+col*u).toFixed(4)+' '+(qy+(n-1-r)*u).toFixed(4)+' '+u.toFixed(4)+' '+u.toFixed(4)+' re f\n';
+    stream+=t(field('Chave PIX: '),175,225,13)+t('PIX Copia e Cola',42,195,12);
+    let py=178;for(const row of payload.match(/.{1,88}/g)||[]){stream+=t(row,42,py,9);py-=13;}
+    stream+='0.95 0.48 0.12 rg 42 78 511 3 re f\n0.08 0.23 0.39 rg\n'+t('Aguardando pagamento',42,58,12)+t('Este documento não comprova pagamento.',42,40,10);
+   }
    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(n+1)+' 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
   }
   objects[1]='<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.join(' ')+'] >>';
