@@ -34,6 +34,68 @@ jobs:
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
           grep -q 'src="local-first-run-ui.js"' ospro-eletrica-software/app/src/main/assets/index.html
 
+      - name: Integrar exportacao PDF Android
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path('ospro-eletrica-software/app/src/main')
+          matches=[]
+          for p in root.rglob('*.kt'):
+              s=p.read_text()
+              for m in re.finditer(r'(?m)^([ \t]*)(\w+)\.loadUrl\([^\n]+\)',s):
+                  if 'appassets.androidplatform.net' in s:
+                      matches.append((p,s,m))
+          if len(matches)!=1:
+              raise SystemExit('Ponto WebView ambiguo: '+str([(str(p),m.group()) for p,s,m in matches]))
+          p,s,m=matches[0]
+          code=r'''
+          if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
+              androidx.webkit.WebViewCompat.addWebMessageListener(WEBVIEW, "ACRPdf", setOf("https://appassets.androidplatform.net")) { view, message, origin, mainFrame, reply ->
+                  if (mainFrame) {
+                      try {
+                          val data = org.json.JSONObject(message.data ?: "")
+                          val name = data.getString("name")
+                          require(name.matches(Regex("[a-zA-Z0-9_-]{1,100}\\.pdf")))
+                          val bytes = android.util.Base64.decode(data.getString("base64"), android.util.Base64.DEFAULT)
+                          require(bytes.size in 8..10000000 && String(bytes.take(5).toByteArray()) == "%PDF-")
+                          val ctx = view.context
+                          require(android.os.Build.VERSION.SDK_INT >= 29)
+                          val values = android.content.ContentValues().apply {
+                              put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                              put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                              put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/ACR OS Pro")
+                              put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                          }
+                          val resolver = ctx.contentResolver
+                          val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Falha ao criar PDF")
+                          try {
+                              resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Falha ao salvar PDF")
+                              values.clear()
+                              values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                              resolver.update(uri, values, null, null)
+                          } catch (e: Exception) { resolver.delete(uri,null,null); throw e }
+                          val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                          try { ctx.startActivity(intent) } catch (e: android.content.ActivityNotFoundException) {
+                              val share = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/pdf").putExtra(android.content.Intent.EXTRA_STREAM,uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                              ctx.startActivity(android.content.Intent.createChooser(share,"Compartilhar PDF").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                          }
+                          reply.postMessage("PDF salvo")
+                      } catch(e: Exception) { reply.postMessage("Erro: "+e.message) }
+                  }
+              }
+          }
+          '''.replace('WEBVIEW',m.group(2))
+          p.write_text(s[:m.start()]+code+'\n'+s[m.start():])
+          js=root/'assets/local-finance-ui.js'
+          s=js.read_text()
+          old="const bytes=pdfDocument(title,lines),file=new File([bytes],filename,{type:'application/pdf'});"
+          assert old in s
+          s=s.replace(old,old+"\n   if(globalThis.ACRPdf){ACRPdf.onmessage=e=>{if(String(e.data).startsWith('Erro:'))alert(e.data)};ACRPdf.postMessage(JSON.stringify({name:filename,base64:btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}));return;}")
+          js.write_text(s)
+          PY
+          node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
+
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
