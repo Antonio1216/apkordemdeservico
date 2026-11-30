@@ -26,6 +26,34 @@
   +row('Data e hora do comprovante',localStamp(r.createdAt))+row('Localização (GPS)',where)
   +'<p><strong>Situação:</strong> Recebido</p><small>Comprovante gerado pelo aplicativo a partir de lançamento registrado localmente. Data e hora dependem do relógio do dispositivo; coordenadas dependem da permissão de localização. Não equivale a comprovante bancário ou fiscal.</small></body></html>';
  }
+
+ function pdfDocument(title,lines){
+  const clean=s=>String(s??'').replace(/[^\x20-\x7e\u00a0-\u00ff]/g,'-');
+  const esc=s=>clean(s).replace(/([\\()])/g,'\\$1');
+  const rows=lines.flatMap(line=>{const words=clean(line).split(/\s+/),out=[];let row='';for(const w of words){if((row+' '+w).length>76&&row){out.push(row);row=''}while(w.length>76){break}row+=(row?' ':'')+w}if(row)out.push(row);return out.flatMap(x=>x.match(/.{1,76}/g)||[''])});
+  const pages=[];for(let i=0;i<Math.max(1,rows.length);i+=30)pages.push(rows.slice(i,i+30));
+  const objects=['<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
+  const kids=[];
+  for(const page of pages){
+   const n=objects.length+1;kids.push(n+' 0 R');
+   const stream='0.05 0.24 0.42 rg 0 735 595 107 re f\n1 1 1 rg BT /F1 23 Tf 42 793 Td (ACR Suporte em T.I.) Tj ET\nBT /F1 16 Tf 42 760 Td ('+esc(title)+') Tj ET\n0.1 0.2 0.3 rg\n'+page.map((s,i)=>'BT /F1 12 Tf 42 '+(705-i*20)+' Td ('+esc(s)+') Tj ET').join('\n')+'\n';
+   objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(n+1)+' 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
+  }
+  objects[1]='<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.join(' ')+'] >>';
+  let pdf='%PDF-1.4\n',offsets=[0];objects.forEach((o,i)=>{offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n'});const xref=pdf.length;pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+  return new Uint8Array(Array.from(pdf,ch=>ch.charCodeAt(0)&255));
+ }
+ function pdfButton(title,lines,filename){
+  const button=el('button','Salvar / compartilhar PDF');button.type='button';
+  button.onclick=async()=>{try{
+   const bytes=pdfDocument(title,lines),file=new File([bytes],filename,{type:'application/pdf'});
+   if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title});return}
+   const url=URL.createObjectURL(file),a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+   alert('Solicitado download do PDF. Confira a pasta Downloads; se não aparecer, o Android precisa de integração nativa.');
+  }catch(e){if(e.name!=='AbortError')alert('Não foi possível exportar: '+e.message)}};
+  return button;
+ }
+
  function downloadReceipt(record){
   // Show receipt inside the current WebView; blob downloads and new windows
   // are often blocked by Android app containers.
@@ -41,7 +69,7 @@
   frame.style.cssText='display:block;width:100%;height:520px;border:1px solid #ccd6df;background:white';
   frame.srcdoc=receiptHtml(record);
   const close=el('button','Fechar comprovante');close.type='button';close.onclick=()=>panel.remove();
-  panel.append(heading,note,frame,close);host.append(panel);
+  panel.append(heading,note,frame,pdfButton('Recibo de recebimento',['Identificador: '+record.id,'Cliente: '+(record.customer||'Não informado'),'Descrição: '+record.description,'Valor recebido: '+money(record.cents),'Data e hora: '+localStamp(record.receipt.createdAt),'GPS: '+(record.receipt.location?record.receipt.location.latitude+', '+record.receipt.location.longitude:'Indisponível'),'Responsável: '+(record.responsible||'Não informado'),'Assinatura: __________________________________','Situação: Recebido','Registro local; não equivale a comprovante bancário.'],'recibo-'+record.id+'.pdf'),close);host.append(panel);
   panel.scrollIntoView({behavior:'smooth',block:'start'});
  }
  function mount(parent){
@@ -49,7 +77,7 @@
   const section=el('section');section.id='acr-local-finance';section.append(el('h3','Financeiro independente'));
   section.append(el('p','Receitas e despesas locais, sem vínculo com ordens de serviço.'));
   const summary=el('p'),form=el('form'),fields={};
-  const definitions=[['date','Data','date'],['type','Tipo','select'],['description','Descrição','text'],['category','Categoria','text'],['amount','Valor (R$)','number'],['status','Situação','select'],['pixKey','Chave PIX','text'],['beneficiary','Beneficiário','text'],['dueDate','Vencimento','date']];
+  const definitions=[['date','Data','date'],['type','Tipo','select'],['description','Descrição','text'],['category','Categoria','text'],['amount','Valor (R$)','number'],['status','Situação','select'],['pixKey','Chave PIX','text'],['beneficiary','Beneficiário','text'],['customer','Cliente / pagador','text'],['responsible','Responsável pelo recibo','text'],['dueDate','Vencimento','date']];
   for(const [name,label,type] of definitions){
    const wrap=el('label',label),input=el(type==='select'?'select':'input');input.name=name;
    if(type!=='select')input.type=type;
@@ -75,7 +103,7 @@
    for(const record of [...items].sort((a,b)=>b.date.localeCompare(a.date))){
     const li=el('li',record.date.split('-').reverse().join('/')+' • '+record.type+' • '+record.description+' • '+money(record.cents)+' • '+record.status+' ');
     const edit=el('button','Editar'),remove=el('button','Excluir');edit.type=remove.type='button';
-    edit.onclick=()=>{editing=record.id;for(const k of ['date','type','description','category','status','pixKey','beneficiary','dueDate'])fields[k].value=record[k]||'';fields.amount.value=(record.cents/100).toFixed(2);save.textContent='Atualizar lançamento';cancel.hidden=false;fields.description.focus()};
+    edit.onclick=()=>{editing=record.id;for(const k of ['date','type','description','category','status','pixKey','beneficiary','dueDate','customer','responsible'])fields[k].value=record[k]||'';fields.amount.value=(record.cents/100).toFixed(2);save.textContent='Atualizar lançamento';cancel.hidden=false;fields.description.focus()};
     remove.onclick=async()=>{if(!confirm('Excluir este lançamento?'))return;try{await write(a=>a.filter(x=>x.id!==record.id));await reload()}catch(e){message.textContent=e.message}};
     li.append(edit,remove);
     if(record.type==='receita'&&record.status==='pendente'){
@@ -84,11 +112,11 @@
       if(!record.pixKey||!record.beneficiary||!safeDate(record.dueDate||'')){message.textContent='Edite o lançamento e informe chave PIX, beneficiário e vencimento.';return}
       section.querySelector('[data-pix-preview]')?.remove();
       const panel=el('section');panel.dataset.pixPreview='true';
-      const body=['ACR OS Pro — Cobrança PIX','Beneficiário: '+record.beneficiary,'Descrição: '+record.description,'Valor: '+money(record.cents),'Vencimento: '+record.dueDate.split('-').reverse().join('/'),'Chave PIX: '+record.pixKey].join('\n');
+      const body=['ACR OS Pro — Cobrança PIX','Beneficiário: '+record.beneficiary,'Cliente: '+(record.customer||'Não informado'),'Descrição: '+record.description,'Valor: '+money(record.cents),'Vencimento: '+record.dueDate.split('-').reverse().join('/'),'Chave PIX: '+record.pixKey].join('\n');
       const area=el('textarea');area.value=body;area.readOnly=true;area.rows=8;area.style.width='100%';
       const share=el('button','Compartilhar cobrança');share.type='button';share.onclick=async()=>{try{if(navigator.share)await navigator.share({text:body});else if(navigator.clipboard)await navigator.clipboard.writeText(body);else{area.select();message.textContent='Selecione e copie o texto da cobrança.'}}catch(e){message.textContent='Copie o texto da cobrança manualmente.'}};
       const close=el('button','Fechar');close.type='button';close.onclick=()=>panel.remove();
-      panel.append(el('h4','Cobrança PIX'),area,share,close);section.append(panel);panel.scrollIntoView({block:'start'});
+      panel.append(el('h4','Cobrança PIX'),area,share,pdfButton('Cobrança para pagamento PIX',[...body.split('\n').slice(1),'Situação: Aguardando pagamento','Este documento não comprova pagamento.'],'cobranca-'+record.id+'.pdf'),close);section.append(panel);panel.scrollIntoView({block:'start'});
      };li.append(charge);
     }
     if(record.type==='receita'&&record.status==='pago'){
@@ -110,7 +138,7 @@
    message.textContent=items.length+' lançamento(s) registrado(s).';
   }
   form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{
-   const record={id:editing||crypto.randomUUID(),date:fields.date.value,type:fields.type.value,description:fields.description.value.trim(),category:fields.category.value.trim(),cents:cents(fields.amount.value),status:fields.status.value,pixKey:fields.pixKey.value.trim(),beneficiary:fields.beneficiary.value.trim(),dueDate:fields.dueDate.value};
+   const record={id:editing||crypto.randomUUID(),date:fields.date.value,type:fields.type.value,description:fields.description.value.trim(),category:fields.category.value.trim(),cents:cents(fields.amount.value),status:fields.status.value,pixKey:fields.pixKey.value.trim(),beneficiary:fields.beneficiary.value.trim(),dueDate:fields.dueDate.value,customer:fields.customer.value.trim(),responsible:fields.responsible.value.trim()};
    if(editing){const old=(await read()).items.find(x=>x.id===editing);if(old?.receipt&&old.type==='receita'&&old.status==='pago'&&record.type==='receita'&&record.status==='pago')record.receipt=old.receipt;}
    if(!safeDate(record.date)||!record.description)throw Error('Preencha data e descrição válidas.');
    await write(items=>editing?items.map(x=>x.id===editing?record:x):[...items,record]);reset();await reload();
