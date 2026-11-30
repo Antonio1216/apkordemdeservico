@@ -45,12 +45,15 @@
   const clean=s=>String(s??'').replace(/[^\x20-\x7e\u00a0-\u00ff]/g,'-');
   const esc=s=>clean(s).replace(/([\\()])/g,'\\$1');
   const rows=lines.flatMap(line=>{const words=clean(line).split(/\s+/),out=[];let row='';for(const w of words){if((row+' '+w).length>76&&row){out.push(row);row=''}while(w.length>76){break}row+=(row?' ':'')+w}if(row)out.push(row);return out.flatMap(x=>x.match(/.{1,76}/g)||[''])});
+  const payload=lines.find(s=>s.startsWith('PIX Copia e Cola: '))?.slice('PIX Copia e Cola: '.length); const qr=payload?globalThis.qrcode(0,'M'):null;if(qr){qr.addData(payload);qr.make()}
   const pages=[];for(let i=0;i<Math.max(1,rows.length);i+=30)pages.push(rows.slice(i,i+30));
+  if(qr)pages.push([]);
   const objects=['<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
   const kids=[];
   for(const page of pages){
    const n=objects.length+1;kids.push(n+' 0 R');
-   const stream='0.05 0.24 0.42 rg 0 735 595 107 re f\n1 1 1 rg BT /F1 23 Tf 42 793 Td (ACR Suporte em T.I.) Tj ET\nBT /F1 16 Tf 42 760 Td ('+esc(title)+') Tj ET\n0.1 0.2 0.3 rg\n'+page.map((s,i)=>'BT /F1 12 Tf 42 '+(705-i*20)+' Td ('+esc(s)+') Tj ET').join('\n')+'\n';
+   let stream='0.05 0.24 0.42 rg 0 735 595 107 re f\n1 1 1 rg BT /F1 23 Tf 42 793 Td (ACR Suporte em T.I.) Tj ET\nBT /F1 16 Tf 42 760 Td ('+esc(title)+') Tj ET\n0.1 0.2 0.3 rg\n'+page.map((s,i)=>'BT /F1 12 Tf 42 '+(705-i*20)+' Td ('+esc(s)+') Tj ET').join('\n')+'\n';
+   if(qr&&kids.length===pages.length){const n=qr.getModuleCount(),u=240/(n+8),x=177.5+4*u,y=370+4*u;stream+='0 0 0 rg\n';for(let r=0;r<n;r++)for(let col=0;col<n;col++)if(qr.isDark(r,col))stream+=(x+col*u).toFixed(4)+' '+(y+(n-1-r)*u).toFixed(4)+' '+u.toFixed(4)+' '+u.toFixed(4)+' re f\n';stream+='BT /F1 16 Tf 205 650 Td (Pague com PIX) Tj ET\nBT /F1 12 Tf 177 345 Td ('+esc(lines.find(s=>s.startsWith('Chave PIX: ')))+') Tj ET\n';}
    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(n+1)+' 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
   }
   objects[1]='<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.join(' ')+'] >>';
