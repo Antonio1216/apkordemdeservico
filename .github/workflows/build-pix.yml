@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.13 PIX
+name: ACR OS Pro 1.7.14 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.13"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.14"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+1),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+2),s)
           assert n==1
           p.write_text(s)
           PY
@@ -74,6 +74,59 @@ jobs:
               raise SystemExit('Ponto WebView ambiguo: '+str([(str(p),m.group()) for p,s,m in matches]))
           p,s,m=matches[0]
           code=r'''
+
+          if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
+              androidx.webkit.WebViewCompat.addWebMessageListener(WEBVIEW, "ACRGps", setOf("https://appassets.androidplatform.net")) { view, message, origin, mainFrame, reply ->
+                  if (mainFrame) {
+                      val id = message.data ?: ""
+                      val ctx = view.context
+                      val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                      val lm = ctx.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
+                      var finished = false
+                      var listener: android.location.LocationListener? = null
+                      fun finish(loc: android.location.Location?, error: String) {
+                          if (!finished) {
+                              finished = true
+                              listener?.let { lm.removeUpdates(it) }
+                              val result = org.json.JSONObject().put("id", id)
+                              if (loc != null) {
+                                  result.put("latitude", loc.latitude).put("longitude", loc.longitude).put("accuracy", loc.accuracy.toDouble()).put("timestamp", loc.time)
+                              } else result.put("error", error)
+                              reply.postMessage(result.toString())
+                          }
+                      }
+                      try {
+                          val fine = ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                          val coarse = ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                          if (!fine && !coarse) {
+                              finish(null, "Permissão de localização negada")
+                          } else {
+                              val providers = listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER).filter { (fine || it != android.location.LocationManager.GPS_PROVIDER) && lm.isProviderEnabled(it) }
+                              if (providers.isEmpty()) finish(null, "Ative a localização do Android")
+                              else {
+                                  val fresh = providers.mapNotNull { lm.getLastKnownLocation(it) }.filter { kotlin.math.abs(System.currentTimeMillis()-it.time) <= 15000 && it.hasAccuracy() }.minByOrNull { it.accuracy }
+                                  if (fresh != null && fresh.accuracy <= 50f) finish(fresh, "")
+                                  else {
+                                      var best = fresh
+                                      val active = object : android.location.LocationListener {
+                                          override fun onLocationChanged(location: android.location.Location) {
+                                              if (best == null || location.accuracy < (best?.accuracy ?: Float.MAX_VALUE)) best = location
+                                              if (location.accuracy <= 50f) finish(location, "")
+                                          }
+                                          override fun onProviderEnabled(provider: String) {}
+                                          override fun onProviderDisabled(provider: String) {}
+                                          override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+                                      }
+                                      listener = active
+                                      for (provider in providers) lm.requestLocationUpdates(provider, 1000L, 0f, active, android.os.Looper.getMainLooper())
+                                      handler.postDelayed({ finish(best, "Tempo de espera do GPS excedido") }, 25000L)
+                                  }
+                              }
+                          }
+                      } catch (e: Exception) { finish(null, "GPS Android: " + e.message) }
+                  }
+              }
+          }
           if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
               androidx.webkit.WebViewCompat.addWebMessageListener(WEBVIEW, "ACRPdf", setOf("https://appassets.androidplatform.net")) { view, message, origin, mainFrame, reply ->
                   if (mainFrame) {
@@ -111,6 +164,12 @@ jobs:
           }
           '''.replace('WEBVIEW',m.group(2))
           p.write_text(s[:m.start()]+code+'\n'+s[m.start():])
+          orders=root/'assets/local-orders-ui.js'
+          order_source=orders.read_text()
+          anchor="   gpsError='';\n"
+          assert order_source.count(anchor)==1
+          order_source=order_source.replace(anchor,anchor+"   if(globalThis.ACRGps){\n    const native=await new Promise(resolve=>{\n     const id=crypto.randomUUID();\n     const bridge=globalThis.ACRGps;\n     const timer=setTimeout(()=>{bridge.removeEventListener('message',receive);resolve({error:'Tempo de espera da localização nativa excedido'})},28000);\n     function receive(e){try{const p=JSON.parse(e.data);if(p.id!==id)return;clearTimeout(timer);bridge.removeEventListener('message',receive);resolve(p)}catch(_){}}\n     bridge.addEventListener('message',receive);\n     try{bridge.postMessage(id)}catch(e){clearTimeout(timer);bridge.removeEventListener('message',receive);resolve({error:e.message})}\n    });\n    if(!native.error&&Number.isFinite(native.latitude)&&Number.isFinite(native.longitude))return {latitude:native.latitude,longitude:native.longitude,accuracy:native.accuracy,capturedAt:new Date(native.timestamp).toISOString()};\n    gpsError=native.error||'Localização nativa indisponível';return null;\n   }\n")
+          orders.write_text(order_source)
           js=root/'assets/local-finance-ui.js'
           s=js.read_text()
           old="const bytes=pdfDocument(title,lines),file=new File([bytes],filename,{type:'application/pdf'});"
@@ -121,6 +180,9 @@ jobs:
           js.write_text(s)
           PY
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
+
+      - name: Validar JavaScript GPS
+        run: node --check ospro-eletrica-software/app/src/main/assets/local-orders-ui.js
 
       - name: Testar gerador PDF e QR sem rede
         run: |
@@ -176,12 +238,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.13-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.14-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.13-PIX
-          path: dist/ACR-OS-Pro-v1.7.13-PIX.apk
+          name: ACR-OS-Pro-v1.7.14-PIX
+          path: dist/ACR-OS-Pro-v1.7.14-PIX.apk
           retention-days: 30
           if-no-files-found: error
