@@ -70,8 +70,23 @@
   const sigDb=()=>new Promise((resolve,reject)=>{const req=indexedDB.open('acr-os-assinaturas',1);req.onupgradeneeded=()=>req.result.createObjectStore('assinaturas',{keyPath:'os'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
   async function signatureRecord(id,record){const db=await sigDb();return new Promise((resolve,reject)=>{const tx=db.transaction('assinaturas',record?'readwrite':'readonly');const store=tx.objectStore('assinaturas');const req=record?store.put(record):store.get(id);tx.oncomplete=()=>{db.close();resolve(req.result)};tx.onabort=tx.onerror=()=>{db.close();reject(tx.error||Error('Falha no armazenamento'))}})}
   async function showSignature(id){const record=await signatureRecord(id);if(editing!==id)return;saved.replaceChildren();if(!record)return;const img=make('img');img.src=record.image;img.alt='Assinatura salva';img.style.maxWidth='100%';saved.append(img,make('p',record.name+' | '+new Date(record.date).toLocaleString('pt-BR')+' | '+(record.city||'Cidade não identificada')),make('p',record.gps?record.gps.latitude.toFixed(6)+', '+record.gps.longitude.toFixed(6)+' | Precisão: '+Math.round(record.gps.accuracy)+' m':record.gpsError));}
-  save.onclick=async()=>{const id=editing,name=signer.value.trim(),cityValue=city.value.trim();if(!id||!name||!ink){sigStatus.textContent='Informe o nome e desenhe a assinatura.';return}const image=pad.toDataURL('image/png'),date=new Date().toISOString();save.disabled=true;sigStatus.textContent='Obtendo localização...';try{const gps=await position();if(editing!==id||!globalThis.ACRLocalSession?.hasPermission('ordens'))throw Error('Operação cancelada');await signatureRecord(id,{os:id,name,city:cityValue,image,date,gps,gpsError});clearPad();await showSignature(id);sigStatus.textContent='Assinatura salva.'}catch(e){sigStatus.textContent=e.message||'Falha ao salvar assinatura'}finally{save.disabled=false}};
-  sig.append(signer,city,pad,clear,save,sigStatus,saved);
+  async function resolveCity(gps){
+   if(!gps)return '';
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+   try{
+    const url=new URL('https://api.bigdatacloud.net/data/reverse-geocode-client');
+    url.search=new URLSearchParams({latitude:String(gps.latitude),longitude:String(gps.longitude),localityLanguage:'pt'});
+    const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!response.ok)return '';
+    const data=await response.json();
+    const town=data.city||data.locality||'';
+    return town?[town,data.principalSubdivision].filter(Boolean).join(' - '):'';
+   }catch{return ''}finally{clearTimeout(timer)}
+  }
+  const lookupConsent=make('input');lookupConsent.type='checkbox';
+  const lookupLabel=make('label','Consultar cidade automaticamente pela internet (envia coordenadas ao serviço de localização)');lookupLabel.prepend(lookupConsent);
+  save.onclick=async()=>{const id=editing,name=signer.value.trim(),cityValue=city.value.trim();if(!id||!name||!ink){sigStatus.textContent='Informe o nome e desenhe a assinatura.';return}const image=pad.toDataURL('image/png'),date=new Date().toISOString();save.disabled=true;sigStatus.textContent='Obtendo localização...';try{const gps=await position(),locationError=gpsError;const resolvedCity=cityValue||(lookupConsent.checked?await resolveCity(gps):'');if(editing!==id||!globalThis.ACRLocalSession?.hasPermission('ordens'))throw Error('Operação cancelada');await signatureRecord(id,{os:id,name,city:resolvedCity,image,date,gps,gpsError:locationError});clearPad();await showSignature(id);sigStatus.textContent=resolvedCity?'Assinatura salva.':'Assinatura salva; cidade não identificada.'}catch(e){sigStatus.textContent=e.message||'Falha ao salvar assinatura'}finally{save.disabled=false}};
+  sig.append(signer,city,lookupLabel,pad,clear,save,sigStatus,saved);
   section.append(form,evidence,sig,refresh,message,list);container.append(section);
   const api=globalThis.ACRLocalOrders;
   const values=()=>({title:fields.title.value,client:fields.client.value,description:fields.description.value,status:status.value});
