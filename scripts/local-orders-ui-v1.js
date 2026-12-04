@@ -53,10 +53,29 @@
   async function addSelectedPhoto(input){const file=input.files?.[0];input.value='';if(!file||!editing)return;try{if(!file.type.startsWith('image/'))throw Error('Arquivo não é uma imagem');if((await photos()).length>=4)throw Error('Limite de 4 fotos');photoMessage.textContent='Salvando foto...';const image=await resize(file),gps=await position();await storePhoto({id:crypto.randomUUID(),os:editing,image,gps,gpsError,date:new Date().toISOString()});await showPhotos()}catch(error){photoMessage.textContent=error.message||'Falha ao salvar foto'}}
   photoInput.addEventListener('change',()=>addSelectedPhoto(photoInput));
   cameraInput.addEventListener('change',()=>addSelectedPhoto(cameraInput));
-  section.append(form,evidence,refresh,message,list);container.append(section);
+  const sig=make('section');sig.hidden=true;sig.append(make('h4','Assinatura do responsável'));
+  const signer=make('input');signer.placeholder='Nome do responsável';signer.setAttribute('aria-label','Nome do responsável');
+  const city=make('input');city.placeholder='Cidade / UF (informar se necessário)';city.setAttribute('aria-label','Cidade e estado');
+  const pad=make('canvas');pad.width=640;pad.height=220;pad.style.cssText='display:block;width:100%;max-width:640px;background:white;border:1px solid #8795a5;touch-action:none';
+  const ctx=pad.getContext('2d');ctx.strokeStyle='#172b45';ctx.lineWidth=3;ctx.lineCap='round';
+  let drawing=false,ink=false;
+  function point(e){const r=pad.getBoundingClientRect();return [(e.clientX-r.left)*pad.width/r.width,(e.clientY-r.top)*pad.height/r.height]}
+  pad.onpointerdown=e=>{if(drawing)return;pad.setPointerCapture(e.pointerId);drawing=true;ctx.beginPath();ctx.moveTo(...point(e))};
+  pad.onpointermove=e=>{if(!drawing)return;ctx.lineTo(...point(e));ctx.stroke();ink=true};
+  pad.onpointerup=pad.onpointercancel=()=>{drawing=false};
+  const clear=make('button','Limpar assinatura'),save=make('button','Salvar assinatura'),sigStatus=make('p'),saved=make('div');
+  clear.type=save.type='button';sigStatus.setAttribute('role','status');
+  function clearPad(){ctx.clearRect(0,0,pad.width,pad.height);ink=false;drawing=false}
+  clear.onclick=clearPad;
+  const sigDb=()=>new Promise((resolve,reject)=>{const req=indexedDB.open('acr-os-assinaturas',1);req.onupgradeneeded=()=>req.result.createObjectStore('assinaturas',{keyPath:'os'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+  async function signatureRecord(id,record){const db=await sigDb();return new Promise((resolve,reject)=>{const tx=db.transaction('assinaturas',record?'readwrite':'readonly');const store=tx.objectStore('assinaturas');const req=record?store.put(record):store.get(id);tx.oncomplete=()=>{db.close();resolve(req.result)};tx.onabort=tx.onerror=()=>{db.close();reject(tx.error||Error('Falha no armazenamento'))}})}
+  async function showSignature(id){const record=await signatureRecord(id);if(editing!==id)return;saved.replaceChildren();if(!record)return;const img=make('img');img.src=record.image;img.alt='Assinatura salva';img.style.maxWidth='100%';saved.append(img,make('p',record.name+' | '+new Date(record.date).toLocaleString('pt-BR')+' | '+(record.city||'Cidade não identificada')),make('p',record.gps?record.gps.latitude.toFixed(6)+', '+record.gps.longitude.toFixed(6)+' | Precisão: '+Math.round(record.gps.accuracy)+' m':record.gpsError));}
+  save.onclick=async()=>{const id=editing,name=signer.value.trim(),cityValue=city.value.trim();if(!id||!name||!ink){sigStatus.textContent='Informe o nome e desenhe a assinatura.';return}const image=pad.toDataURL('image/png'),date=new Date().toISOString();save.disabled=true;sigStatus.textContent='Obtendo localização...';try{const gps=await position();if(editing!==id||!globalThis.ACRLocalSession?.hasPermission('ordens'))throw Error('Operação cancelada');await signatureRecord(id,{os:id,name,city:cityValue,image,date,gps,gpsError});clearPad();await showSignature(id);sigStatus.textContent='Assinatura salva.'}catch(e){sigStatus.textContent=e.message||'Falha ao salvar assinatura'}finally{save.disabled=false}};
+  sig.append(signer,city,pad,clear,save,sigStatus,saved);
+  section.append(form,evidence,sig,refresh,message,list);container.append(section);
   const api=globalThis.ACRLocalOrders;
   const values=()=>({title:fields.title.value,client:fields.client.value,description:fields.description.value,status:status.value});
-  function reset(){editing=null;form.reset();submit.textContent='Salvar OS local';cancel.hidden=true;evidence.hidden=true}
+  function reset(){editing=null;form.reset();submit.textContent='Salvar OS local';cancel.hidden=true;evidence.hidden=true;sig.hidden=true;clearPad();saved.replaceChildren();signer.value=city.value=sigStatus.textContent=''}
   cancel.addEventListener('click',reset);
   async function reload(){
    const records=await api.list();list.replaceChildren();
@@ -65,7 +84,7 @@
     const edit=make('button','Editar');edit.type='button';
     edit.addEventListener('click',()=>{
      editing=record.id;for(const key of ['title','client','description'])fields[key].value=record[key]||'';
-     status.value=record.status;submit.textContent='Atualizar OS local';cancel.hidden=false;evidence.hidden=false;showPhotos().catch(e=>{photoMessage.textContent=e.message});fields.title.focus();
+     status.value=record.status;submit.textContent='Atualizar OS local';cancel.hidden=false;evidence.hidden=false;sig.hidden=false;clearPad();saved.replaceChildren();signer.value=city.value=sigStatus.textContent='';showSignature(record.id).catch(e=>{sigStatus.textContent=e.message});showPhotos().catch(e=>{photoMessage.textContent=e.message});fields.title.focus();
     });
     item.append(edit);list.append(item);
    }
