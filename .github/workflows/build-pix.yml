@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.14 PIX
+name: ACR OS Pro 1.7.15 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.14"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.15"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+2),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+3),s)
           assert n==1
           p.write_text(s)
           PY
@@ -172,6 +172,16 @@ jobs:
           orders.write_text(order_source)
           js=root/'assets/local-finance-ui.js'
           s=js.read_text()
+          assert " function locationNow(){return new Promise(resolve=>{\n  if(!navigator.geolocation){resolve(null);return}\n  navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve(null),{enableHighAccuracy:true,timeout:12000,maximumAge:0});\n })}\n" in s
+          s=s.replace(" function locationNow(){return new Promise(resolve=>{\n  if(!navigator.geolocation){resolve(null);return}\n  navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve(null),{enableHighAccuracy:true,timeout:12000,maximumAge:0});\n })}\n"," let locationError='';\n async function locationNow(){\n  locationError='';\n  if(globalThis.ACRGps){\n   const p=await new Promise(resolve=>{\n    const bridge=globalThis.ACRGps,id=crypto.randomUUID();\n    const timer=setTimeout(()=>{bridge.removeEventListener('message',receive);resolve({error:'Tempo de espera do GPS excedido'})},28000);\n    function receive(e){try{const p=JSON.parse(e.data);if(p.id!==id)return;clearTimeout(timer);bridge.removeEventListener('message',receive);resolve(p)}catch(_){}}\n    bridge.addEventListener('message',receive);\n    try{bridge.postMessage(id)}catch(e){clearTimeout(timer);bridge.removeEventListener('message',receive);resolve({error:e.message})}\n   });\n   if(!p.error&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Number.isFinite(p.accuracy)&&Number.isFinite(p.timestamp))return {latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,capturedAt:new Date(p.timestamp).toISOString()};\n   locationError=p.error||'Localização nativa indisponível';return null;\n  }\n  return new Promise(resolve=>{\n   if(!navigator.geolocation){locationError='Localização não suportada';resolve(null);return}\n   navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,capturedAt:new Date(p.timestamp).toISOString()}),e=>{locationError=e.code===1?'Permissão negada':e.code===3?'Tempo de espera do GPS excedido':'Localização indisponível';resolve(null)},{enableHighAccuracy:true,timeout:25000,maximumAge:0});\n  });\n }\n",1)
+          assert "{createdAt,location}" in s
+          s=s.replace("{createdAt,location}","{createdAt,location,locationError}",1)
+          assert " :'Localização indisponível ou não autorizada';" in s
+          s=s.replace(" :'Localização indisponível ou não autorizada';"," :(r.locationError||'Localização não registrada no comprovante original');",1)
+          assert "+row('Localização (GPS)',where)" in s
+          s=s.replace("+row('Localização (GPS)',where)","+row('Localização (GPS)',where)+(r.location?.capturedAt?row('Data e hora da localização',localStamp(r.location.capturedAt)):'')",1)
+          assert "record.receipt.location.latitude+', '+record.receipt.location.longitude:'Indisponível'" in s
+          s=s.replace("record.receipt.location.latitude+', '+record.receipt.location.longitude:'Indisponível'","record.receipt.location.latitude+', '+record.receipt.location.longitude+' | Precisão: '+Math.round(record.receipt.location.accuracy)+' m'+(record.receipt.location.capturedAt?' | Captura: '+localStamp(record.receipt.location.capturedAt):''):(record.receipt.locationError||'Não registrada no comprovante original')",1)
           old="const bytes=pdfDocument(title,lines),file=new File([bytes],filename,{type:'application/pdf'});"
           assert old in s
           s=s.replace(old,old+"\n   if(globalThis.ACRPdf){ACRPdf.onmessage=e=>{alert(String(e.data))};ACRPdf.postMessage(JSON.stringify({name:filename,base64:btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}));return;}")
@@ -238,12 +248,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.14-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.15-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.14-PIX
-          path: dist/ACR-OS-Pro-v1.7.14-PIX.apk
+          name: ACR-OS-Pro-v1.7.15-PIX
+          path: dist/ACR-OS-Pro-v1.7.15-PIX.apk
           retention-days: 30
           if-no-files-found: error
