@@ -1,7 +1,10 @@
-name: ACR OS Pro 1.7.12 PIX
+name: ACR OS Pro 1.7.13 PIX
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-pix.yml']
 
 permissions:
   contents: read
@@ -25,6 +28,20 @@ jobs:
           unzip -q ACR-OS-Pro-v1.7.12-PIX-Fonte.zip
           test -f ospro-eletrica-software/app/build.gradle.kts
           grep -q 'versionName = "1.7.12"' ospro-eletrica-software/app/build.gradle.kts
+
+      - name: Atualizar versao Android
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('ospro-eletrica-software/app/build.gradle.kts')
+          s=p.read_text()
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.13"',s)
+          assert n==1
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+1),s)
+          assert n==1
+          p.write_text(s)
+          PY
 
       - name: Integrar autenticacao local
         run: |
@@ -62,12 +79,12 @@ jobs:
                   if (mainFrame) {
                       try {
                           val data = org.json.JSONObject(message.data ?: "")
-                          val name = data.getString("name")
+                          val name = data.getString("name").removeSuffix(".pdf").replace(Regex("[^a-zA-Z0-9_-]"), "_").take(100).ifBlank { "documento" } + ".pdf"
                           require(name.matches(Regex("[a-zA-Z0-9_-]{1,100}\\.pdf")))
                           val bytes = android.util.Base64.decode(data.getString("base64"), android.util.Base64.DEFAULT)
-                          require(bytes.size in 8..10000000 && String(bytes.take(5).toByteArray()) == "%PDF-")
+                          require(bytes.size in 8..25000000 && String(bytes.take(5).toByteArray()) == "%PDF-") { "PDF inválido ou acima de 25 MB" }
                           val ctx = view.context
-                          require(android.os.Build.VERSION.SDK_INT >= 29)
+                          require(android.os.Build.VERSION.SDK_INT >= 29) { "Salvamento nativo requer Android 10 ou superior" }
                           val values = android.content.ContentValues().apply {
                               put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
                               put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
@@ -85,9 +102,9 @@ jobs:
                           val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                           try { ctx.startActivity(intent) } catch (e: android.content.ActivityNotFoundException) {
                               val share = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/pdf").putExtra(android.content.Intent.EXTRA_STREAM,uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                              ctx.startActivity(android.content.Intent.createChooser(share,"Compartilhar PDF").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                              try { ctx.startActivity(android.content.Intent.createChooser(share,"Compartilhar PDF").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (ignored: Exception) { }
                           }
-                          reply.postMessage("PDF salvo")
+                          reply.postMessage("PDF salvo em Downloads/ACR OS Pro")
                       } catch(e: Exception) { reply.postMessage("Erro: "+e.message) }
                   }
               }
@@ -98,10 +115,33 @@ jobs:
           s=js.read_text()
           old="const bytes=pdfDocument(title,lines),file=new File([bytes],filename,{type:'application/pdf'});"
           assert old in s
-          s=s.replace(old,old+"\n   if(globalThis.ACRPdf){ACRPdf.onmessage=e=>{if(String(e.data).startsWith('Erro:'))alert(e.data)};ACRPdf.postMessage(JSON.stringify({name:filename,base64:btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}));return;}")
+          s=s.replace(old,old+"\n   if(globalThis.ACRPdf){ACRPdf.onmessage=e=>{alert(String(e.data))};ACRPdf.postMessage(JSON.stringify({name:filename,base64:btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}));return;}")
+          s=s.replace("const qr=payload?globalThis.qrcode(0,'M'):null;", "if(payload&&typeof globalThis.qrcode!=='function')throw Error('Biblioteca QR offline indisponível'); const qr=payload?globalThis.qrcode(0,'M'):null;")
+          s=s.replace("const logo=qr?pdfLogo:null;", "const logo=pdfLogo;")
           js.write_text(s)
           PY
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
+
+      - name: Testar gerador PDF e QR sem rede
+        run: |
+          node <<'JS'
+          const fs=require('fs'), vm=require('vm'), assert=require('assert');
+          const dir='ospro-eletrica-software/app/src/main/assets/';
+          const source=fs.readFileSync(dir+'local-finance-ui.js','utf8');
+          const start=source.indexOf('function pdfDocument('), end=source.indexOf('function pdfButton(',start);
+          assert(start>=0 && end>start);
+          const context={pdfLogo:null};
+          vm.createContext(context);
+          vm.runInContext(fs.readFileSync(dir+'qrcode.js','utf8'),context);
+          vm.runInContext(source.slice(start,end),context);
+          for(const lines of [['Descrição: manutenção','Valor: R$ 10,00'],['Valor: R$ 10,00','PIX Copia e Cola: 000201TESTE']]){
+            const pdf=Buffer.from(context.pdfDocument('Teste offline',lines));
+            assert(pdf.toString('ascii',0,5)==='%PDF-');
+            const xref=Number(pdf.toString('latin1').match(/startxref\s+(\d+)/)[1]);
+            assert(pdf.toString('ascii',xref,xref+4)==='xref');
+            assert(pdf.toString('latin1').includes('%%EOF'));
+          }
+          JS
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -136,12 +176,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.12-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.13-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.12-PIX
-          path: dist/ACR-OS-Pro-v1.7.12-PIX.apk
+          name: ACR-OS-Pro-v1.7.13-PIX
+          path: dist/ACR-OS-Pro-v1.7.13-PIX.apk
           retention-days: 30
           if-no-files-found: error
