@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.20 PIX
+name: ACR OS Pro 1.7.21 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.20"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.21"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+8),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+9),s)
           assert n==1
           p.write_text(s)
           PY
@@ -191,6 +191,19 @@ jobs:
           order_source=order_source[:start]+db+city+"  const sig=make('section');sig.hidden=true;sig.append(make('h4','Assinaturas da ordem de serviço'));\n  function signaturePanel(role,title){\n   const panel=make('section');panel.style.cssText='border:1px solid #b7c6d8;border-radius:12px;padding:12px;margin:12px 0';\n   const signer=make('input'),city=make('input'),pad=make('canvas'),clear=make('button','Limpar assinatura'),save=make('button','Salvar assinatura'),msg=make('p'),saved=make('div'),consent=make('input'),label=make('label','Consultar cidade pela internet (envia coordenadas)');\n   const sector=make('input'),job=make('input');sector.placeholder='Setor';job.placeholder='Função';sector.setAttribute('aria-label','Setor');job.setAttribute('aria-label','Função');signer.placeholder=role==='tecnico'?'Nome do técnico':'Nome do cliente ou responsável';city.placeholder='Cidade / UF';consent.type='checkbox';consent.style.cssText='width:20px;height:20px;margin:8px';label.prepend(consent);pad.width=640;pad.height=220;pad.style.cssText='display:block;width:100%;background:white;border:1px solid #8795a5;touch-action:none';clear.type=save.type='button';msg.setAttribute('role','status');\n   const ctx=pad.getContext('2d');ctx.strokeStyle='#172b45';ctx.lineWidth=3;ctx.lineCap='round';let drawing=false,ink=false,busy=false;\n   const key=id=>role==='tecnico'?id:id+':cliente';\n   const point=e=>{const r=pad.getBoundingClientRect();return [(e.clientX-r.left)*pad.width/r.width,(e.clientY-r.top)*pad.height/r.height]};\n   pad.onpointerdown=e=>{if(busy||save.disabled)return;pad.setPointerCapture(e.pointerId);drawing=true;ctx.beginPath();ctx.moveTo(...point(e))};pad.onpointermove=e=>{if(drawing){ctx.lineTo(...point(e));ctx.stroke();ink=true}};pad.onpointerup=pad.onpointercancel=()=>{drawing=false};\n   function wipe(){ctx.clearRect(0,0,pad.width,pad.height);ink=drawing=false}clear.onclick=wipe;\n   function lock(v){save.disabled=clear.disabled=signer.disabled=city.disabled=consent.disabled=sector.disabled=job.disabled=v;pad.style.pointerEvents=v?'none':'auto'}\n   async function show(id){const record=await signatureRecord(key(id));if(editing!==id)return;saved.replaceChildren();lock(!!record||busy);if(!record)return;signer.value=record.name;city.value=record.city||'';sector.value=record.sector||'';job.value=record.job||'';const img=make('img');img.src=record.image;img.alt='Assinatura salva';img.style.cssText='display:block;width:100%;background:white';if(role==='cliente')saved.append(make('p','Setor: '+(record.sector||'Não informado')+' | Função: '+(record.job||'Não informada')));saved.append(img,make('p',record.name+' | '+new Date(record.date).toLocaleString('pt-BR')+' | '+(record.city||'Cidade não identificada')),make('p',record.gps?record.gps.latitude.toFixed(6)+', '+record.gps.longitude.toFixed(6):record.gpsError||'GPS indisponível'));msg.textContent='Assinatura salva.'}\n   function reset(){wipe();signer.value=city.value=sector.value=job.value=msg.textContent='';consent.checked=false;saved.replaceChildren();lock(busy)}\n   save.onclick=async()=>{const id=editing,name=signer.value.trim(),town=city.value.trim(),sectorValue=sector.value.trim(),jobValue=job.value.trim(),lookup=consent.checked;if(!id||!name||!ink||busy){msg.textContent='Informe o nome e desenhe a assinatura.';return}const image=pad.toDataURL('image/png'),date=new Date().toISOString();busy=true;lock(true);msg.textContent='Obtendo localização...';try{const gps=await position(),error=gpsError,resolved=town||(lookup?await resolveCity(gps):'');if(editing!==id||!globalThis.ACRLocalSession?.hasPermission('ordens'))throw Error('Operação cancelada');if(await signatureRecord(key(id)))throw Error('Assinatura já registrada');await signatureRecord(key(id),{os:key(id),orderId:id,role,name,sector:role==='cliente'?sectorValue:'',job:role==='cliente'?jobValue:'',city:resolved,image,date,gps,gpsError:error});wipe()}catch(e){msg.textContent=e.message}finally{busy=false;if(editing===id)await show(id).catch(()=>lock(false));else if(editing)await show(editing).catch(()=>lock(false));else lock(false)}};\n   panel.append(make('h4',title),signer);if(role==='cliente')panel.append(sector,job);panel.append(city,label,pad,clear,save,msg,saved);sig.append(panel);return {reset,show};\n  }\n  const tech=signaturePanel('tecnico','1. Responsável técnico'),client=signaturePanel('cliente','2. Cliente ou responsável');\n  const gov=make('a','Assinar PDF pelo GOV.BR');gov.href='https://assinador.iti.br/';gov.target='_blank';gov.rel='noopener noreferrer';\n  const shareGov=make('button','Compartilhar link GOV.BR');shareGov.type='button';shareGov.onclick=async()=>{try{if(navigator.share)await navigator.share({title:'Assinatura GOV.BR',url:gov.href});else if(navigator.clipboard)await navigator.clipboard.writeText(gov.href);else alert(gov.href)}catch(e){alert(gov.href)}};\n  sig.append(make('p','Envie o PDF separadamente ao cliente para assinatura no portal GOV.BR.'),gov,shareGov);\n"+order_source[end:]
           order_source=order_source.replace("clearPad();saved.replaceChildren();signer.value=city.value=sigStatus.textContent=''","tech.reset();client.reset()")
           order_source=order_source.replace("showSignature(record.id).catch(e=>{sigStatus.textContent=e.message})","Promise.all([tech.show(record.id),client.show(record.id)]).catch(e=>{message.textContent=e.message})")
+          order_source=order_source.replace("container.append(section);","container.append(section);\n"+"  const compact=document.createElement('style');compact.textContent='#acr-local-orders{font-size:14px;line-height:1.35;margin-top:8px!important;padding-top:8px!important}#acr-local-orders h3,#acr-local-orders h4{font-size:15px;margin:6px 0}#acr-local-orders p{margin:4px 0;font-size:12px}#acr-local-orders input:not([type=checkbox]),#acr-local-orders select,#acr-local-orders textarea{font-size:14px!important;padding:7px!important;min-height:36px!important;margin:3px 0 7px!important;box-sizing:border-box;width:100%}#acr-local-orders textarea{height:72px;min-height:48px}#acr-local-orders button{font-size:13px!important;padding:7px 10px!important;min-height:36px!important;margin:3px 4px 3px 0!important;width:auto!important}#acr-local-orders canvas{max-height:135px}#acr-local-orders details{border:1px solid #b7c6d8;border-radius:8px;padding:8px;margin:8px 0}#acr-local-orders summary{font-weight:600;cursor:pointer;padding:6px 0}#acr-local-orders ul{padding-left:18px}';section.append(compact);\n  function collapse(node,title){const d=make('details'),summary=make('summary',title);node.parentNode.insertBefore(d,node);d.append(summary,node);return d}\n  const photoDetails=collapse(evidence,'Fotos e evidências (até 4)'),signatureDetails=collapse(sig,'Assinaturas da OS (2)');\n  const sync=()=>{photoDetails.hidden=evidence.hidden;signatureDetails.hidden=sig.hidden;if(sig.hidden){photoDetails.open=false;signatureDetails.open=false}};new MutationObserver(sync).observe(evidence,{attributes:true,attributeFilter:['hidden']});new MutationObserver(sync).observe(sig,{attributes:true,attributeFilter:['hidden']});sync();\n",1)
+          import shutil
+          assets=orders.parent
+          candidates=[p for p in assets.rglob('*') if p.is_file() and 'logo' in p.name.lower() and p.suffix.lower() in ('.png','.jpg','.jpeg','.webp')]
+          candidates.sort(key=lambda p:('acr' not in p.name.lower(),len(str(p))))
+          if candidates:
+              shutil.copyfile(candidates[0],assets/'acr-brand-local.png')
+              (assets/'acr-brand-header.js').write_text("(()=>{function mount(){if(document.getElementById('acr-brand-header'))return;const src='acr-brand-local.png';const img=new Image();img.onload=()=>{if(document.getElementById('acr-brand-header'))return;const wrap=document.createElement('div');wrap.id='acr-brand-header';wrap.style.cssText='display:flex;align-items:center;justify-content:center;background:#fff;padding:6px;border-bottom:2px solid #ed8125';img.alt='ACR Suporte em T.I.';img.style.cssText='display:block;max-width:145px;max-height:48px;object-fit:contain';wrap.append(img);document.body.prepend(wrap)};img.src=src}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount()})();")
+              html=assets/'index.html'
+              h=html.read_text()
+              html.write_text(h.replace('</body>','<script src="acr-brand-header.js"></script></body>',1))
+          else:
+              print('AVISO: logo original nao encontrada entre os assets; sem substituir por imagem inventada')
           orders.write_text(order_source)
           js=root/'assets/local-finance-ui.js'
           s=js.read_text()
@@ -296,12 +309,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.20-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.21-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.20-PIX
-          path: dist/ACR-OS-Pro-v1.7.20-PIX.apk
+          name: ACR-OS-Pro-v1.7.21-PIX
+          path: dist/ACR-OS-Pro-v1.7.21-PIX.apk
           retention-days: 30
           if-no-files-found: error
