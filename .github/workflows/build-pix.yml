@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.16 PIX
+name: ACR OS Pro 1.7.17 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.16"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.17"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+4),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+5),s)
           assert n==1
           p.write_text(s)
           PY
@@ -204,13 +204,15 @@ jobs:
           assert "i+=30)pages.push(rows.slice(i,i+30))" in s
           s=s.replace("i+=30)pages.push(rows.slice(i,i+30))","i+=signature?23:30)pages.push(rows.slice(i,i+(signature?23:30)))",1)
           assert "   objects.push('<< /Type /Page" in s
-          s=s.replace("   objects.push('<< /Type /Page","   if(!qr){\n    if(logo){const h=Math.min(55,100*logo.h/logo.w),w=h*logo.w/logo.h;stream+='q '+w+' 0 0 '+h+' '+(550-w)+' '+(810-h)+' cm /Logo Do Q\\n';}\n    stream+='0.95 0.48 0.12 rg 42 72 511 3 re f\\n0.08 0.23 0.39 rg BT /F1 10 Tf 42 48 Td (ACR OS Pro | Registro local) Tj ET\\n';\n    if(signature&&page===pages[pages.length-1]){stream+='0.08 0.23 0.39 RG 1.4 w\\n';for(const stroke of signature.strokes||[]){if(stroke.length<2)continue;stream+=stroke.map((p,i)=>(42+p[0]*0.5).toFixed(2)+' '+(90+(200-p[1])*0.5).toFixed(2)+(i?' l':' m')).join('\\n')+'\\nS\\n';}}\n   }\n   objects.push('<< /Type /Page",1)
+          s=s.replace("   objects.push('<< /Type /Page","   if(!qr){\n    if(logo){const h=Math.min(55,100*logo.h/logo.w),w=h*logo.w/logo.h;stream+='q '+w+' 0 0 '+h+' '+(550-w)+' '+(810-h)+' cm /Logo Do Q\\n';}\n    stream+='0.95 0.48 0.12 rg 42 72 511 3 re f\\n0.08 0.23 0.39 rg BT /F1 10 Tf 42 48 Td (ACR OS Pro | Registro local) Tj ET\\n';\n    if(signature&&page===pages[pages.length-1]){\n     const top=705-page.length*20-18, bottom=top-90;\n     const strokes=(signature.strokes||[]).filter(stroke=>Array.isArray(stroke)&&stroke.length>1&&stroke.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])));\n     let minX=600,maxX=0,minY=200,maxY=0;\n     for(const stroke of strokes)for(const p of stroke){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minY=Math.min(minY,p[1]);maxY=Math.max(maxY,p[1]);}\n     const scale=Math.min(260/Math.max(1,maxX-minX),65/Math.max(1,maxY-minY),1);\n     const cx=297.5-(minX+maxX)*scale/2,cy=bottom+45+(minY+maxY)*scale/2;\n     stream+='0.08 0.23 0.39 RG 1.4 w\\n';\n     for(const stroke of strokes)stream+=stroke.map((p,i)=>(cx+p[0]*scale).toFixed(2)+' '+(cy-p[1]*scale).toFixed(2)+(i?' l':' m')).join('\\n')+'\\nS\\n';\n     stream+='0.65 0.72 0.78 RG 0.6 w 145 '+bottom+' m 450 '+bottom+' l S\\n0.08 0.23 0.39 rg\\n';\n     const centered=(v,y,size)=>{const x=Math.max(42,297.5-clean(v).length*size*0.25);return 'BT /F1 '+size+' Tf '+x+' '+y+' Td ('+esc(v)+') Tj ET\\n'};\n     stream+=centered(signature.name,bottom-16,12)+centered('Responsável pelo recebimento',bottom-32,10)+centered(localStamp(signature.date),bottom-47,10);\n    }\n   }\n   objects.push('<< /Type /Page",1)
           assert "const note=el('p','Pré-visualização no aplicativo. Para obter PDF, use Imprimir e escolha Salvar como PDF, se disponível.');" in s
           s=s.replace("const note=el('p','Pré-visualização no aplicativo. Para obter PDF, use Imprimir e escolha Salvar como PDF, se disponível.');","const note=el('p','Confira os dados, assine e toque em Salvar / compartilhar PDF.');",1)
           assert "<h1>ACR OS Pro — Comprovante de recebimento</h1>" in s
           s=s.replace("<h1>ACR OS Pro — Comprovante de recebimento</h1>","<h1>ACR OS Pro | Recibo</h1><div style=\"background:#eaf2f9;border-radius:14px;padding:20px;margin:20px 0\"><small>PAGAMENTO RECEBIDO</small><div style=\"font-size:32px;font-weight:700;color:#145d9d\">'+escapeHtml(money(record.cents))+'</div></div>",1)
           assert "<p><strong>Situação:</strong> Recebido</p>" in s
           s=s.replace("<p><strong>Situação:</strong> Recebido</p>","<p><strong>Situação:</strong> Recebido</p><p><strong>Assinatura:</strong> '+escapeHtml(r.signature?r.signature.name+' | '+localStamp(r.signature.date):'Não assinada')+'</p>",1)
+          s=s.replace("const rows=lines.flatMap", "const rows=(signature?lines.filter(line=>!line.startsWith('Assinatura: ')):lines).flatMap",1)
+          s=s.replace("i+=signature?23:30)pages.push(rows.slice(i,i+(signature?23:30)))","i+=signature?22:30)pages.push(rows.slice(i,i+(signature?22:30)))",1)
           js.write_text(s)
           PY
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
@@ -272,12 +274,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.16-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.17-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.16-PIX
-          path: dist/ACR-OS-Pro-v1.7.16-PIX.apk
+          name: ACR-OS-Pro-v1.7.17-PIX
+          path: dist/ACR-OS-Pro-v1.7.17-PIX.apk
           retention-days: 30
           if-no-files-found: error
