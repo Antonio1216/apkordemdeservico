@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.17 PIX
+name: ACR OS Pro 1.7.18 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.17"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.18"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+5),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+6),s)
           assert n==1
           p.write_text(s)
           PY
@@ -169,6 +169,20 @@ jobs:
           anchor="   gpsError='';\n"
           assert order_source.count(anchor)==1
           order_source=order_source.replace(anchor,anchor+"   if(globalThis.ACRGps){\n    const native=await new Promise(resolve=>{\n     const id=crypto.randomUUID();\n     const bridge=globalThis.ACRGps;\n     const timer=setTimeout(()=>{bridge.removeEventListener('message',receive);resolve({error:'Tempo de espera da localização nativa excedido'})},28000);\n     function receive(e){try{const p=JSON.parse(e.data);if(p.id!==id)return;clearTimeout(timer);bridge.removeEventListener('message',receive);resolve(p)}catch(_){}}\n     bridge.addEventListener('message',receive);\n     try{bridge.postMessage(id)}catch(e){clearTimeout(timer);bridge.removeEventListener('message',receive);resolve({error:e.message})}\n    });\n    if(!native.error&&Number.isFinite(native.latitude)&&Number.isFinite(native.longitude))return {latitude:native.latitude,longitude:native.longitude,accuracy:native.accuracy,capturedAt:new Date(native.timestamp).toISOString()};\n    gpsError=native.error||'Localização nativa indisponível';return null;\n   }\n")
+          assert "sig.append(make('h4','Assinatura do responsável'));" in order_source
+          order_source=order_source.replace("sig.append(make('h4','Assinatura do responsável'));","sig.append(make('h4','Assinaturas da ordem de serviço')); const role=make('select');role.setAttribute('aria-label','Tipo de assinatura');for(const [v,t] of [['tecnico','Responsável técnico'],['cliente','Cliente ou responsável']]){const o=make('option',t);o.value=v;role.append(o)} const sigKey=(id,r=role.value)=>r==='tecnico'?id:id+':cliente';",1)
+          assert "const record=await signatureRecord(id);if(editing!==id)return;" in order_source
+          order_source=order_source.replace("const record=await signatureRecord(id);if(editing!==id)return;","const selected=role.value,record=await signatureRecord(sigKey(id,selected));if(editing!==id||role.value!==selected)return;",1)
+          assert "saved.replaceChildren();if(!record)return;" in order_source
+          order_source=order_source.replace("saved.replaceChildren();if(!record)return;","saved.replaceChildren();save.disabled=clear.disabled=signer.disabled=city.disabled=!!record;pad.style.pointerEvents=record?'none':'auto';if(!record)return;",1)
+          assert "const id=editing,name=signer.value.trim(),cityValue=city.value.trim();" in order_source
+          order_source=order_source.replace("const id=editing,name=signer.value.trim(),cityValue=city.value.trim();","const id=editing,selected=role.value,key=sigKey(id,selected),name=signer.value.trim(),cityValue=city.value.trim();",1)
+          assert "await signatureRecord(id,{os:id,name,city:resolvedCity,image,date,gps,gpsError:locationError});" in order_source
+          order_source=order_source.replace("await signatureRecord(id,{os:id,name,city:resolvedCity,image,date,gps,gpsError:locationError});","if(role.value!==selected)throw Error('Tipo de assinatura alterado');if(await signatureRecord(key))throw Error('Assinatura já registrada');await signatureRecord(key,{os:key,orderId:id,role:selected,name,city:resolvedCity,image,date,gps,gpsError:locationError});",1)
+          assert "finally{save.disabled=false}};" in order_source
+          order_source=order_source.replace("finally{save.disabled=false}};","finally{if(editing===id)await showSignature(id).catch(()=>{save.disabled=false})}};",1)
+          assert "sig.append(signer,city,lookupLabel,pad,clear,save,sigStatus,saved);" in order_source
+          order_source=order_source.replace("sig.append(signer,city,lookupLabel,pad,clear,save,sigStatus,saved);","role.onchange=()=>{clearPad();signer.value=city.value=sigStatus.textContent='';if(editing)showSignature(editing).catch(e=>{sigStatus.textContent=e.message})};\n  const gov=make('a','Assinar PDF pelo GOV.BR');gov.href='https://assinador.iti.br/';gov.target='_blank';gov.rel='noopener noreferrer';\n  const shareGov=make('button','Compartilhar link GOV.BR');shareGov.type='button';shareGov.onclick=async()=>{const url=gov.href;try{if(navigator.share)await navigator.share({title:'Assinatura eletrônica GOV.BR',text:'Abra o portal e selecione o PDF da ordem de serviço recebido separadamente.',url});else if(navigator.clipboard){await navigator.clipboard.writeText(url);sigStatus.textContent='Link copiado.'}else sigStatus.textContent=url}catch(e){sigStatus.textContent=url}};\n  sig.append(role,signer,city,lookupLabel,pad,clear,save,sigStatus,saved,make('p','GOV.BR: envie o PDF ao cliente separadamente. O portal exige login do próprio signatário; o link não contém a OS.'),gov,shareGov);",1)
           orders.write_text(order_source)
           js=root/'assets/local-finance-ui.js'
           s=js.read_text()
@@ -274,12 +288,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.17-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.18-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.17-PIX
-          path: dist/ACR-OS-Pro-v1.7.17-PIX.apk
+          name: ACR-OS-Pro-v1.7.18-PIX
+          path: dist/ACR-OS-Pro-v1.7.18-PIX.apk
           retention-days: 30
           if-no-files-found: error
