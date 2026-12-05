@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.21 PIX
+name: ACR OS Pro 1.7.22 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.21"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.22"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+9),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+10),s)
           assert n==1
           p.write_text(s)
           PY
@@ -205,6 +205,12 @@ jobs:
           else:
               print('AVISO: logo original nao encontrada entre os assets; sem substituir por imagem inventada')
           orders.write_text(order_source)
+          registry=orders.parent/'local-registry.js'
+          reg=registry.read_text()
+          assert "optional:['document','phone','email']" in reg
+          registry.write_text(reg.replace("optional:['document','phone','email']", "optional:['document','phone','email','personType','tradeName','cep','address','number','complement','district','city','state']"))
+          (orders.parent/'local-registry-ui.js').write_text("(() => {\n'use strict';\nconst el=(t,v)=>{const e=document.createElement(t);if(v)e.textContent=v;return e};\nfunction mount(parent){\nif(document.getElementById('acr-local-registry')||!globalThis.ACRLocalSession?.hasPermission('ordens'))return;\nconst root=el('section');root.id='acr-local-registry';parent.append(root);\nconst api=globalThis.ACRLocalRegistry,form=el('form'),msg=el('p'),list=el('ul'),type=el('select'),inputs={},wraps={};\nroot.append(el('h3','Cadastro de clientes'),form,msg,list);msg.setAttribute('role','status');\nfor(const [v,l] of [['PJ','Pessoa Jurídica (PJ)'],['PF','Pessoa Física (PF)']]){const o=el('option',l);o.value=v;type.append(o)}form.append(type);\nfor(const [k,l] of [['document','CNPJ'],['name','Razão social / Nome completo'],['tradeName','Nome fantasia'],['phone','Telefone'],['email','E-mail'],['cep','CEP'],['address','Endereço'],['number','Número'],['complement','Complemento'],['district','Bairro'],['city','Cidade'],['state','UF']]){const w=el('label',l),i=el('input');i.name=k;i.style.cssText='display:block;width:100%;box-sizing:border-box;padding:8px;margin:3px 0 7px';w.style.display='block';w.append(i);form.append(w);inputs[k]=i;wraps[k]=w}\ninputs.name.required=true;inputs.phone.type='tel';inputs.document.inputMode='numeric';inputs.document.maxLength=18;\nconst lookup=el('button','Buscar CNPJ');lookup.type='button';wraps.document.append(lookup);\nlet editing=null,seq=0;\nfunction mode(){const pj=type.value==='PJ';for(const k of ['document','tradeName'])wraps[k].hidden=!pj;inputs.document.required=pj;wraps.name.firstChild.textContent=pj?'Razão social':'Nome completo';seq++}\ntype.onchange=mode;\nfunction valid(d){if(!/^\\d{14}$/.test(d)||/^(\\d)\\1+$/.test(d))return false;const digit=(n,w)=>{let sum=0;for(let i=0;i<n;i++)sum+=Number(d[i])*w[i];return sum%11<2?0:11-sum%11};return digit(12,[5,4,3,2,9,8,7,6,5,4,3,2])===Number(d[12])&&digit(13,[6,5,4,3,2,9,8,7,6,5,4,3,2])===Number(d[13])}\nasync function search(){const d=inputs.document.value.replace(/\\D/g,'');if(type.value!=='PJ'||!valid(d)){msg.textContent='Informe um CNPJ válido.';return}const token=++seq;msg.textContent='Consultando CNPJ...';try{const res=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+d,{signal:AbortSignal.timeout(12000)});if(!res.ok)throw Error('Consulta indisponível');const a=await res.json();if(token!==seq||inputs.document.value.replace(/\\D/g,'')!==d)return;for(const [k,v] of Object.entries({name:a.razao_social,tradeName:a.nome_fantasia,phone:a.ddd_telefone_1,cep:a.cep,address:a.logradouro,number:a.numero,complement:a.complemento,district:a.bairro,city:a.municipio,state:a.uf})){if(v)inputs[k].value=v}msg.textContent='Dados encontrados. Confira antes de salvar.'}catch(e){if(token===seq)msg.textContent='Consulta indisponível. Preencha manualmente.'}}\nlookup.onclick=search;inputs.document.addEventListener('change',()=>{if(valid(inputs.document.value.replace(/\\D/g,'')))search()});\nconst save=el('button','Salvar cadastro'),cancel=el('button','Cancelar edição');save.type='submit';cancel.type='button';form.append(save,cancel);\nfunction reset(){editing=null;form.reset();mode();cancel.hidden=true;save.textContent='Salvar cadastro'}cancel.onclick=reset;\nasync function reload(){list.replaceChildren();for(const r of await api.list('clients')){const li=el('li',r.name+' — '+(r.personType||'Cadastro anterior')+' '),b=el('button','Editar');b.type='button';b.onclick=()=>{editing=r.id;type.value=r.personType||(String(r.document||'').replace(/\\D/g,'').length===14?'PJ':'PF');mode();for(const k of Object.keys(inputs))inputs[k].value=r[k]||'';cancel.hidden=false;save.textContent='Atualizar cadastro'};li.append(b);list.append(li)}}\nform.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const v=Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.value]));v.personType=type.value;if(type.value==='PJ'&&!valid(v.document.replace(/\\D/g,'')))throw Error('CNPJ inválido');if(type.value==='PF'){v.document='';v.tradeName=''}await api.save('clients',v,editing);reset();await reload();msg.textContent='Cadastro salvo.'}catch(e){msg.textContent=e.message}finally{save.disabled=false}};reset();reload().catch(e=>msg.textContent=e.message)\n}\nObject.defineProperty(globalThis,'ACRLocalRegistryUI',{value:Object.freeze({mount,unmount(){document.getElementById('acr-local-registry')?.remove()}})});\n})();")
+
           js=root/'assets/local-finance-ui.js'
           s=js.read_text()
           assert " function locationNow(){return new Promise(resolve=>{\n  if(!navigator.geolocation){resolve(null);return}\n  navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve(null),{enableHighAccuracy:true,timeout:12000,maximumAge:0});\n })}\n" in s
@@ -253,7 +259,10 @@ jobs:
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
 
       - name: Validar JavaScript GPS
-        run: node --check ospro-eletrica-software/app/src/main/assets/local-orders-ui.js
+        run: |
+          node --check ospro-eletrica-software/app/src/main/assets/local-orders-ui.js
+          node --check ospro-eletrica-software/app/src/main/assets/local-registry-ui.js
+          node --check ospro-eletrica-software/app/src/main/assets/local-registry.js
 
       - name: Testar gerador PDF e QR sem rede
         run: |
@@ -309,12 +318,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.21-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.22-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.21-PIX
-          path: dist/ACR-OS-Pro-v1.7.21-PIX.apk
+          name: ACR-OS-Pro-v1.7.22-PIX
+          path: dist/ACR-OS-Pro-v1.7.22-PIX.apk
           retention-days: 30
           if-no-files-found: error
