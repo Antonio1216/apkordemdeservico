@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.22 PIX
+name: ACR OS Pro 1.7.23 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.22"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.23"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+10),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+11),s)
           assert n==1
           p.write_text(s)
           PY
@@ -254,6 +254,16 @@ jobs:
           s=s.replace("<p><strong>Situação:</strong> Recebido</p>","<p><strong>Situação:</strong> Recebido</p><p><strong>Assinatura:</strong> '+escapeHtml(r.signature?r.signature.name+' | '+localStamp(r.signature.date):'Não assinada')+'</p>",1)
           s=s.replace("const rows=lines.flatMap", "const rows=(signature?lines.filter(line=>!line.startsWith('Assinatura: ')):lines).flatMap",1)
           s=s.replace("i+=signature?23:30)pages.push(rows.slice(i,i+(signature?23:30)))","i+=signature?22:30)pages.push(rows.slice(i,i+(signature?22:30)))",1)
+          # Receipt-only white layout; leave PIX QR layout unchanged.
+          old="   if(!qr){"
+          assert old in s
+          receipt_style="   if(!qr){\n    stream='0 0 0 rg\\nBT /F1 20 Tf 42 735 Td ('+esc(title)+') Tj ET\\n'+page.map((v,i)=>'BT /F1 12 Tf 42 '+(705-i*20)+' Td ('+esc(v)+') Tj ET').join('\\n')+'\\n';"
+          s=s.replace(old,receipt_style,1)
+          s=s.replace("(550-w)+' '+(810-h)","42+' '+(815-h)",1)
+          s=s.replace("0.95 0.48 0.12 rg 42 72 511 3 re f\\n0.08 0.23 0.39 rg BT /F1 10 Tf 42 48 Td (ACR OS Pro | Registro local) Tj ET","0.94 0.95 0.96 rg 0 0 595 78 re f\\n0 0 0 rg BT /F1 11 Tf 42 48 Td (ACR Suporte em T.I. | Registro local) Tj ET",1)
+          s=s.replace("'Identificador: '+record.id","'Código de autenticação interno: '+record.id")
+          s=s.replace("margin:16px 0;padding:12px;border:1px solid #b7c7d4;border-radius:8px;background:white","margin:8px 0;padding:8px;background:white;color:#111")
+          s=s.replace("height:520px;border:1px solid #ccd6df;background:white","height:520px;border:0;background:white")
           js.write_text(s)
           PY
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
@@ -318,12 +328,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.22-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.23-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.22-PIX
-          path: dist/ACR-OS-Pro-v1.7.22-PIX.apk
+          name: ACR-OS-Pro-v1.7.23-PIX
+          path: dist/ACR-OS-Pro-v1.7.23-PIX.apk
           retention-days: 30
           if-no-files-found: error
