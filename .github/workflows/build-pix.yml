@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.15 PIX
+name: ACR OS Pro 1.7.16 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.15"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.16"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+3),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+4),s)
           assert n==1
           p.write_text(s)
           PY
@@ -187,6 +187,30 @@ jobs:
           s=s.replace(old,old+"\n   if(globalThis.ACRPdf){ACRPdf.onmessage=e=>{alert(String(e.data))};ACRPdf.postMessage(JSON.stringify({name:filename,base64:btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))}));return;}")
           s=s.replace("const qr=payload?globalThis.qrcode(0,'M'):null;", "if(payload&&typeof globalThis.qrcode!=='function')throw Error('Biblioteca QR offline indisponível'); const qr=payload?globalThis.qrcode(0,'M'):null;")
           s=s.replace("const logo=qr?pdfLogo:null;", "const logo=pdfLogo;")
+          assert " function downloadReceipt(record){" in s
+          s=s.replace(" function downloadReceipt(record){"," function receiptSignature(panel,record,refresh){\n  const area=el('section'),label=el('h4','Assinatura da empresa'),name=el('input'),pad=el('canvas'),status=el('p');\n  name.placeholder='Nome do responsável';name.value=record.receipt.signature?.name||record.responsible||'';name.setAttribute('aria-label','Nome do responsável pela assinatura');\n  pad.width=600;pad.height=200;pad.style.cssText='width:100%;max-width:600px;height:auto;touch-action:none;background:white;border:1px solid #aabccc;border-radius:12px';\n  const ctx=pad.getContext('2d');ctx.lineWidth=3;ctx.lineCap='round';ctx.strokeStyle='#153c69';\n  let strokes=[],active=null;\n  function redraw(){ctx.clearRect(0,0,600,200);for(const stroke of strokes){ctx.beginPath();stroke.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke()}}\n  function point(e){const b=pad.getBoundingClientRect();return [Math.max(0,Math.min(600,(e.clientX-b.left)*600/b.width)),Math.max(0,Math.min(200,(e.clientY-b.top)*200/b.height))]}\n  pad.onpointerdown=e=>{if(record.receipt.signature||active)return;pad.setPointerCapture(e.pointerId);active=[point(e)];strokes.push(active)};\n  pad.onpointermove=e=>{if(active&&active.length<2000){active.push(point(e));redraw()}};\n  pad.onpointerup=pad.onpointercancel=()=>{active=null};\n  const clear=el('button','Limpar assinatura'),save=el('button','Salvar assinatura');clear.type=save.type='button';\n  clear.onclick=()=>{strokes=[];redraw()};\n  save.onclick=async()=>{if(!name.value.trim()||!strokes.some(x=>x.length>1)){status.textContent='Informe o nome e desenhe a assinatura.';return}save.disabled=true;try{\n   const signature={name:name.value.trim().slice(0,120),date:new Date().toISOString(),strokes:strokes.filter(x=>x.length>1)};\n   await write(items=>items.map(x=>x.id===record.id&&x.type==='receita'&&x.status==='pago'&&x.receipt&&!x.receipt.signature?{...x,receipt:{...x.receipt,signature}}:x));\n   const fresh=(await read()).items.find(x=>x.id===record.id);if(!fresh?.receipt?.signature)throw Error('Assinatura não salva');refresh(fresh);\n  }catch(e){status.textContent=e.message;save.disabled=false}};\n  status.setAttribute('role','status');\n  if(record.receipt.signature){strokes=record.receipt.signature.strokes||[];redraw();name.disabled=clear.disabled=save.disabled=true;status.textContent='Assinado por '+record.receipt.signature.name+' em '+localStamp(record.receipt.signature.date)}\n  area.append(label,name,pad,clear,save,status);panel.append(area);\n }\n function downloadReceipt(record){",1)
+          assert "panel.append(heading,note,frame,pdfButton(" in s
+          s=s.replace("panel.append(heading,note,frame,pdfButton(","panel.append(heading,note,frame);receiptSignature(panel,record,downloadReceipt);panel.append(pdfButton(",1)
+          assert "'Assinatura: __________________________________'" in s
+          s=s.replace("'Assinatura: __________________________________'","'Assinatura: '+(record.receipt.signature?record.receipt.signature.name+' | '+localStamp(record.receipt.signature.date):'Não assinada')",1)
+          assert "'recibo-'+record.id+'.pdf'),close)" in s
+          s=s.replace("'recibo-'+record.id+'.pdf'),close)","'recibo-'+record.id+'.pdf',record.receipt.signature),close)",1)
+          assert "function pdfButton(title,lines,filename)" in s
+          s=s.replace("function pdfButton(title,lines,filename)","function pdfButton(title,lines,filename,signature)",1)
+          assert "pdfDocument(title,lines),file=" in s
+          s=s.replace("pdfDocument(title,lines),file=","pdfDocument(title,lines,signature),file=",1)
+          assert "function pdfDocument(title,lines)" in s
+          s=s.replace("function pdfDocument(title,lines)","function pdfDocument(title,lines,signature)",1)
+          assert "i+=30)pages.push(rows.slice(i,i+30))" in s
+          s=s.replace("i+=30)pages.push(rows.slice(i,i+30))","i+=signature?23:30)pages.push(rows.slice(i,i+(signature?23:30)))",1)
+          assert "   objects.push('<< /Type /Page" in s
+          s=s.replace("   objects.push('<< /Type /Page","   if(!qr){\n    if(logo){const h=Math.min(55,100*logo.h/logo.w),w=h*logo.w/logo.h;stream+='q '+w+' 0 0 '+h+' '+(550-w)+' '+(810-h)+' cm /Logo Do Q\\n';}\n    stream+='0.95 0.48 0.12 rg 42 72 511 3 re f\\n0.08 0.23 0.39 rg BT /F1 10 Tf 42 48 Td (ACR OS Pro | Registro local) Tj ET\\n';\n    if(signature&&page===pages[pages.length-1]){stream+='0.08 0.23 0.39 RG 1.4 w\\n';for(const stroke of signature.strokes||[]){if(stroke.length<2)continue;stream+=stroke.map((p,i)=>(42+p[0]*0.5).toFixed(2)+' '+(90+(200-p[1])*0.5).toFixed(2)+(i?' l':' m')).join('\\n')+'\\nS\\n';}}\n   }\n   objects.push('<< /Type /Page",1)
+          assert "const note=el('p','Pré-visualização no aplicativo. Para obter PDF, use Imprimir e escolha Salvar como PDF, se disponível.');" in s
+          s=s.replace("const note=el('p','Pré-visualização no aplicativo. Para obter PDF, use Imprimir e escolha Salvar como PDF, se disponível.');","const note=el('p','Confira os dados, assine e toque em Salvar / compartilhar PDF.');",1)
+          assert "<h1>ACR OS Pro — Comprovante de recebimento</h1>" in s
+          s=s.replace("<h1>ACR OS Pro — Comprovante de recebimento</h1>","<h1>ACR OS Pro | Recibo</h1><div style=\"background:#eaf2f9;border-radius:14px;padding:20px;margin:20px 0\"><small>PAGAMENTO RECEBIDO</small><div style=\"font-size:32px;font-weight:700;color:#145d9d\">'+escapeHtml(money(record.cents))+'</div></div>",1)
+          assert "<p><strong>Situação:</strong> Recebido</p>" in s
+          s=s.replace("<p><strong>Situação:</strong> Recebido</p>","<p><strong>Situação:</strong> Recebido</p><p><strong>Assinatura:</strong> '+escapeHtml(r.signature?r.signature.name+' | '+localStamp(r.signature.date):'Não assinada')+'</p>",1)
           js.write_text(s)
           PY
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
@@ -248,12 +272,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.15-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.16-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.15-PIX
-          path: dist/ACR-OS-Pro-v1.7.15-PIX.apk
+          name: ACR-OS-Pro-v1.7.16-PIX
+          path: dist/ACR-OS-Pro-v1.7.16-PIX.apk
           retention-days: 30
           if-no-files-found: error
