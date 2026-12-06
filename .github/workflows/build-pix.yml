@@ -1,4 +1,4 @@
-name: ACR OS Pro 1.7.23 PIX
+name: ACR OS Pro 1.7.24 PIX
 
 on:
   workflow_dispatch:
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.23"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.24"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+11),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+12),s)
           assert n==1
           p.write_text(s)
           PY
@@ -50,6 +50,13 @@ jobs:
           node --check ospro-eletrica-software/app/src/main/assets/local-first-run-ui.js
           node --check ospro-eletrica-software/app/src/main/assets/local-finance-ui.js
           grep -q 'src="local-first-run-ui.js"' ospro-eletrica-software/app/src/main/assets/index.html
+
+      - name: Integrar projetos eletricos
+        run: |
+          python scripts/projetos-eletricos/apply.py ospro-eletrica-software
+          node --check ospro-eletrica-software/app/src/main/assets/projetos-eletricos.js
+          node scripts/projetos-eletricos/test.cjs
+          node --check ospro-eletrica-software/app/src/main/assets/local-first-run-ui.js
 
       - name: Empacotar biblioteca QR offline
         run: |
@@ -328,12 +335,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.23-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.24-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.23-PIX
-          path: dist/ACR-OS-Pro-v1.7.23-PIX.apk
+          name: ACR-OS-Pro-v1.7.24-PIX
+          path: dist/ACR-OS-Pro-v1.7.24-PIX.apk
           retention-days: 30
           if-no-files-found: error
