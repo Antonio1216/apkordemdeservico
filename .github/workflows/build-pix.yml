@@ -1,10 +1,10 @@
-name: ACR OS Pro 1.7.24 PIX
+name: ACR OS Pro 1.7.25 PIX
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/build-pix.yml']
+    paths: ['.github/workflows/build-pix.yml', 'scripts/projetos-eletricos/**']
 
 permissions:
   contents: read
@@ -36,9 +36,9 @@ jobs:
           import re
           p=Path('ospro-eletrica-software/app/build.gradle.kts')
           s=p.read_text()
-          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.24"',s)
+          s,n=re.subn(r'versionName\s*=\s*"1\.7\.12"', 'versionName = "1.7.25"',s)
           assert n==1
-          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+12),s)
+          s,n=re.subn(r'(versionCode\s*=\s*)(\d+)',lambda m:m[1]+str(int(m[2])+13),s)
           assert n==1
           p.write_text(s)
           PY
@@ -335,12 +335,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.24-PIX.apk
+          bash scripts/sign-android-update.sh ospro-eletrica-software dist/ACR-OS-Pro-v1.7.25-PIX.apk
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: ACR-OS-Pro-v1.7.24-PIX
-          path: dist/ACR-OS-Pro-v1.7.24-PIX.apk
+          name: ACR-OS-Pro-v1.7.25-PIX
+          path: dist/ACR-OS-Pro-v1.7.25-PIX.apk
           retention-days: 30
           if-no-files-found: error
